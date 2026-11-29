@@ -3,6 +3,7 @@ export type AmountRange = { min: number | null; max: number | null }
 const top = 16
 const bottom = 200
 const breakHeight = 26
+const tickIntervals = 10
 
 // All amounts, including ticks and the omitted interval, use minor currency units.
 export function historyScale(ranges: AmountRange[], unit: number) {
@@ -21,10 +22,15 @@ export function historyScale(ranges: AmountRange[], unit: number) {
   const rawStep = Math.max(span / 4, padding / 2, unit)
   const magnitude = 10 ** Math.floor(Math.log10(rawStep))
   const step = ([1, 2, 5, 10].find(factor => factor * magnitude >= rawStep) ?? 10) * magnitude
-  const bounds = (low: number, high: number) => ({
-    min: Math.max(min >= 0 ? 0 : -Infinity, Math.floor((low - padding) / step) * step),
-    max: Math.ceil((high + padding) / step) * step,
-  })
+  const bounds = (low: number, high: number) => {
+    let lowerBound = Math.max(min >= 0 ? 0 : -Infinity, Math.floor((low - padding) / step) * step)
+    let upperBound = Math.ceil((high + padding) / step) * step
+    const extra = Math.max(0, unit * tickIntervals - (upperBound - lowerBound))
+    const below = Math.min(Math.floor(extra / (2 * unit)) * unit, min >= 0 ? lowerBound : Infinity)
+    lowerBound -= below
+    upperBound += extra - below
+    return { min: lowerBound, max: upperBound }
+  }
   const lowBand = useBreak ? bounds(lower.min, lower.max) : bounds(min, max)
   const highBand = useBreak ? bounds(upper.min, upper.max) : null
   const omitted = highBand && highBand.min - lowBand.max > step * 2
@@ -37,15 +43,13 @@ export function historyScale(ranges: AmountRange[], unit: number) {
     : bottom - (value - full.min) * pixelsPerUnit
   const axisBreak = omitted ? { ...omitted, top: y(omitted.to), bottom: y(omitted.from) } : null
   const bands = omitted && highBand ? [lowBand, highBand] : [full]
-  const rawTickStep = Math.max(visibleSpan / Math.max(Math.floor((bottom - top - (omitted ? breakHeight : 0)) / 32), 1), unit)
-  const tickMagnitude = 10 ** Math.floor(Math.log10(rawTickStep))
-  const tickStep = ([1, 2, 5, 10].find(factor => factor * tickMagnitude >= rawTickStep) ?? 10) * tickMagnitude
   const ticks = bands.flatMap(band => {
-    const middle: number[] = []
-    for (let value = Math.ceil(band.min / tickStep) * tickStep; value < band.max; value += tickStep) {
-      if (value > band.min && Math.abs(y(value) - y(band.min)) >= 20 && Math.abs(y(value) - y(band.max)) >= 20) middle.push(value)
-    }
-    return [band.min, ...middle, band.max]
+    const intervals = Math.max(1, Math.round((band.max - band.min) / visibleSpan * tickIntervals))
+    return Array.from({ length: intervals + 1 }, (_, index) => {
+      if (index === 0) return band.min
+      if (index === intervals) return band.max
+      return Math.max(band.min, Math.min(band.max, Math.round((band.min + (band.max - band.min) * index / intervals) / unit) * unit))
+    })
   })
   return { y, ticks, axisBreak, top, bottom }
 }

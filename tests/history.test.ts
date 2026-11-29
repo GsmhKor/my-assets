@@ -310,21 +310,29 @@ test('overlapping, touching and nearby amount ranges use a continuous common axi
   assert.ok(curvePoints(crossing, 'total')[1].y > curvePoints(crossing, 'native')[1].y)
 })
 
-test('intermediate amount ticks provide references within continuous and broken axes', () => {
+test('at least ten amount ticks are rendered on continuous and broken axes', () => {
   const regular = historyScale([{ min: 100, max: 200 }], 1)
-  assert.ok(regular.ticks.length >= 5)
+  assert.ok(regular.ticks.length >= 10)
   const split = historyScale([{ min: 1750000, max: 1850000 }, { min: 6800000, max: 6950000 }], 1)
+  assert.ok(split.ticks.length >= 10)
   const gap = split.axisBreak
   assert.ok(gap)
   assert.ok(split.ticks.some(value => value > split.ticks[0] && value < gap.from))
   assert.ok(split.ticks.some(value => value > gap.to && value < split.ticks.at(-1)!))
   assert.ok(split.ticks.every(value => value <= gap.from || value >= gap.to))
+  for (const snapshots of [
+    [snapshot('2026-09-17', { JPY: 100, CNY: 0 }), snapshot('2026-09-18', { JPY: 200, CNY: 0 })],
+    [snapshot('2026-09-17', { JPY: 100, CNY: 10000 }), snapshot('2026-09-18', { JPY: 200, CNY: 10000 })],
+  ]) {
+    assert.ok((render(snapshots).match(/class="chart-tick"/g) ?? []).length >= 10)
+  }
 })
 
 test('nonnegative assets never acquire negative axis ticks from padding', () => {
   for (const unit of [1, 100]) {
     for (const ranges of [[{ min: 0, max: 0 }], [{ min: 0, max: 100 * unit }], [{ min: unit, max: 2 * unit }], [{ min: 0, max: 0 }, { min: 1000000 * unit, max: 1500000 * unit }]]) {
       const scale = historyScale(ranges, unit)
+      assert.ok(scale.ticks.length >= 10)
       assert.ok(scale.ticks.every(value => value >= 0))
       assert.ok(scale.y(0) >= scale.y(ranges[0].max))
     }
@@ -336,6 +344,7 @@ test('nonnegative assets never acquire negative axis ticks from padding', () => 
 test('empty, constant, negative and very large amount ranges produce finite distinct ticks', () => {
   for (const ranges of [[], [{ min: null, max: null }], [{ min: 0, max: 0 }], [{ min: -200, max: -100 }, { min: 1000, max: 1000 }], [{ min: 1800000, max: 1800000 }, { min: 6900000, max: 6900000 }], [{ min: 1, max: 2 }, { min: 9e15 - 10, max: 9e15 }]]) {
     const scale = historyScale(ranges, 1)
+    assert.ok(scale.ticks.length >= 10)
     assert.equal(new Set(scale.ticks).size, scale.ticks.length)
     for (const value of scale.ticks) assert.ok(Number.isFinite(scale.y(value)))
     for (const range of ranges) {
