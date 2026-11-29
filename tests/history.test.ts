@@ -367,6 +367,24 @@ test('all axis labels use the same unit and fixed decimal precision', () => {
   assert.ok(labels.every(label => /^\d+\.\d万$/.test(label)))
 })
 
+test('whole-wan axes omit redundant decimals while fine intervals remain distinguishable', () => {
+  const labels = (html: string) => [...html.matchAll(/class="chart-tick"><title>[^<]*<\/title>([^<]+)<\/text>/g)].map(match => match[1])
+  const whole = labels(render([
+    snapshot('2026-09-17', { JPY: 1500000, CNY: 0 }),
+    snapshot('2026-09-18', { JPY: 2700000, CNY: 0 }),
+  ]))
+  assert.ok(whole.includes('150万'))
+  assert.ok(whole.includes('270万'))
+  assert.ok(whole.every(label => /^\d+万$/.test(label)))
+  const fine = labels(render([
+    snapshot('2026-09-17', { JPY: 1800000, CNY: 0 }),
+    snapshot('2026-09-18', { JPY: 1801000, CNY: 0 }),
+  ]))
+  assert.equal(new Set(fine).size, fine.length)
+  assert.ok(fine.includes('180.00万'))
+  assert.ok(fine.includes('180.10万'))
+})
+
 test('empty, constant, negative and very large amount ranges produce finite distinct ticks', () => {
   for (const ranges of [[], [{ min: null, max: null }], [{ min: 0, max: 0 }], [{ min: -200, max: -100 }, { min: 1000, max: 1000 }], [{ min: 1800000, max: 1800000 }, { min: 6900000, max: 6900000 }], [{ min: 1, max: 2 }, { min: 9e15 - 10, max: 9e15 }]]) {
     const scale = historyScale(ranges, 1)

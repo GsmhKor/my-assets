@@ -27,12 +27,13 @@
 .history-series:first-child .chart-change-values{margin-left:0;justify-content:flex-start;text-align:left}
 .chart-change strong{font-size:13px;color:var(--ink)}
 .chart-swatch{display:inline-block;flex-shrink:0;width:18px;border-top:2px solid var(--accent)}
-.chart-swatch-total{border-color:var(--history-total-line);border-top-width:3px}
+.chart-swatch-total{border-color:var(--history-total-line)}
+.history-chart .chart-swatch{border-top-width:1.5px}
 .chart-swatch-native{border-color:var(--native-line)}
 .chart-line-native{stroke:var(--native-line)}
-.history-chart .chart-line{vector-effect:non-scaling-stroke}
-.history-chart .chart-line-total{stroke:var(--history-total-line);stroke-width:3}
-.history-chart .chart-line-native{stroke-width:1.5;opacity:.72}
+.history-chart .chart-line{vector-effect:non-scaling-stroke;stroke-width:1.5}
+.history-chart .chart-line-total{stroke:var(--history-total-line)}
+.history-chart .chart-line-native{opacity:.72}
 .history-chart .chart-axis{stroke-opacity:.45;stroke-dasharray:2 5}
 .chart-area{stroke:none}
 .chart-area-start,.chart-area-middle,.chart-area-end{stop-color:var(--history-total-line)}

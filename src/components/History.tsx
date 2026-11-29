@@ -40,7 +40,8 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
   const x = (index: number) => 56 + (index / Math.max(points.length - 1, 1)) * 252
   const largestTick = Math.max(...ticks.map(tick => Math.abs(tick / unit)))
   const tickDivisor = largestTick >= 100_000_000 ? 100_000_000 : largestTick >= 10_000 ? 10_000 : 1
-  const tickDigits = Math.max(tickDivisor > 1 ? 1 : 0, ...ticks.map(tick => {
+  const significantDigits = tickDivisor > 1 ? Math.max(0, 2 - Math.floor(Math.log10(largestTick / tickDivisor))) : 0
+  const tickDigits = Math.max(significantDigits, ...ticks.map(tick => {
     const fraction = (tick / unit / tickDivisor).toFixed(8).replace(/0+$/, '').split('.')[1]
     return fraction?.length ?? 0
   }))
@@ -125,7 +126,7 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
             {item.segments.map((segment, index) => {
               if (segment.length > 1 && index !== item.segments.length - 1) return null
               const last = segment.at(-1)!
-              return <circle key={index} cx={last.x} cy={last.y} r={item.id === 'total' ? 3.5 : 2.5} className={`chart-point chart-point-${item.id}`} />
+              return <circle key={index} cx={last.x} cy={last.y} r={2.5} className={`chart-point chart-point-${item.id}`} />
             })}
           </g>)}
         </svg>
