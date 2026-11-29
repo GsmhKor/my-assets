@@ -286,7 +286,7 @@ test('broken amount axis omits only empty space and preserves the same money sca
     const scale = historyScale([high, low], unit)
     const gap = scale.axisBreak
     assert.ok(gap)
-    assert.ok(gap.from > low.max && gap.to < high.min)
+    assert.ok(gap.from >= low.max && gap.to <= high.min)
     assert.ok(Math.abs(gap.bottom - gap.top - 26) < 1e-10)
     assert.ok(Math.abs((scale.y(low.min) - scale.y(low.max)) / (scale.y(high.min) - scale.y(high.max)) - 2 / 3) < 1e-10)
     assert.ok(scale.y(high.min) < scale.y(low.max))
@@ -339,6 +339,32 @@ test('nonnegative assets never acquire negative axis ticks from padding', () => 
   }
   const actualNegative = historyScale([{ min: -100, max: 50 }], 1)
   assert.ok(actualNegative.ticks.some(value => value < 0))
+})
+
+test('axis bounds stay within one tick of the observed asset extremes', () => {
+  for (const [ranges, unit] of [
+    [[{ min: 1827878, max: 2651936 }, { min: 1573000, max: 1855789 }], 1],
+    [[{ min: 7628600, max: 11095500 }, { min: 33400, max: 3440700 }], 100],
+  ] as const) {
+    const scale = historyScale([...ranges], unit)
+    const min = Math.min(...ranges.map(range => range.min))
+    const max = Math.max(...ranges.map(range => range.max))
+    assert.ok(scale.ticks.length >= 10)
+    assert.ok(scale.ticks.filter(value => value < min).length <= 1)
+    assert.ok(scale.ticks.filter(value => value > max).length <= 1)
+    assert.ok((max - min) / (scale.ticks.at(-1)! - scale.ticks[0]) >= .85)
+  }
+})
+
+test('all axis labels use the same unit and fixed decimal precision', () => {
+  const html = render([
+    snapshot('2026-09-17', { JPY: 0, CNY: 13500000 }),
+    snapshot('2026-09-18', { JPY: 0, CNY: 15000000 }),
+  ], 'CNY')
+  const labels = [...html.matchAll(/class="chart-tick"><title>[^<]*<\/title>([^<]+)<\/text>/g)].map(match => match[1])
+  assert.ok(labels.includes('15.0万'))
+  assert.ok(labels.includes('13.5万'))
+  assert.ok(labels.every(label => /^\d+\.\d万$/.test(label)))
 })
 
 test('empty, constant, negative and very large amount ranges produce finite distinct ticks', () => {

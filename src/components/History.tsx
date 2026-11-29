@@ -38,13 +38,14 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
   const unit = currency === 'JPY' ? 1 : 100
   const { y, ticks, axisBreak, top, bottom } = historyScale(series, unit)
   const x = (index: number) => 56 + (index / Math.max(points.length - 1, 1)) * 252
-  const tickLabel = (value: number) => {
-    const amount = value / unit
-    const divisor = Math.abs(amount) >= 100_000_000 ? 100_000_000 : Math.abs(amount) >= 10_000 ? 10_000 : 1
-    const spacing = Math.min(...ticks.slice(1).map((tick, index) => Math.abs(tick - ticks[index]))) / unit / divisor
-    const digits = Math.max(0, Math.min(8, Math.ceil(-Math.log10(spacing)) + 1))
-    return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: digits }).format(amount / divisor)}${divisor === 100_000_000 ? '亿' : divisor === 10_000 ? '万' : ''}`
-  }
+  const largestTick = Math.max(...ticks.map(tick => Math.abs(tick / unit)))
+  const tickDivisor = largestTick >= 100_000_000 ? 100_000_000 : largestTick >= 10_000 ? 10_000 : 1
+  const tickDigits = Math.max(tickDivisor > 1 ? 1 : 0, ...ticks.map(tick => {
+    const fraction = (tick / unit / tickDivisor).toFixed(8).replace(/0+$/, '').split('.')[1]
+    return fraction?.length ?? 0
+  }))
+  const tickFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: tickDigits, maximumFractionDigits: tickDigits })
+  const tickLabel = (value: number) => `${tickFormat.format(value / unit / tickDivisor)}${tickDivisor === 100_000_000 ? '亿' : tickDivisor === 10_000 ? '万' : ''}`
   const segments = (values: (number | null)[]) => {
     const result: ChartPoint[][] = []
     let segment: ChartPoint[] = []
