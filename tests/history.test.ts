@@ -27,7 +27,6 @@ const render = (snapshots: Snapshot[], currency: Currency = 'JPY', currentRate?:
   ledger: { revision: 1, assets: [], snapshots }, currency, today: '2026-09-18', currentRate, onCorrect: () => {}, onReset: () => {},
 }))
 const panels = (html: string) => [...html.matchAll(/<section class="history-series"[^>]*>(.*?)<\/section>/gs)].map(match => match[1])
-const ranges = (html: string) => [...html.matchAll(/<div class="history-range"[^>]*>(.*?)<\/div>/gs)].map(match => match[1])
 const areas = (html: string) => [...html.matchAll(/<path d="([^"]*)" class="chart-area"/g)].map(match => match[1])
 const line = (html: string, id: string) => html.match(new RegExp('d="([^"]*)" class="chart-line chart-line-' + id + '"'))?.[1]
 const curvePoints = (html: string, id: string) => [...(line(html, id) ?? '').matchAll(/[MLC]\s+([^MLC]+)/g)]
@@ -134,13 +133,12 @@ test('both currencies use actual amounts, with daily changes above a single char
     assert.ok(html.indexOf('+2.00%') < html.indexOf('<svg'))
     assert.ok(!html.includes('较起点'))
     const stats = panels(html)
-    const limits = ranges(html)
-    assert.ok(html.indexOf('最高 ') > html.indexOf('</svg>'))
+    assert.ok(html.indexOf('最高 ') < html.indexOf('<svg'))
     const unit = currency === 'JPY' ? 1 : 100
     assert.equal(stats.length, 2)
     for (const [index, [min, max, percentage]] of [[100, 103, 3], [50, 51, 2]].entries()) {
-      assert.ok(limits[index].includes('最高 ' + money(max * unit, currency)))
-      assert.ok(limits[index].includes('最低 ' + money(min * unit, currency)))
+      assert.ok(stats[index].includes('最高 ' + money(max * unit, currency)))
+      assert.ok(stats[index].includes('最低 ' + money(min * unit, currency)))
       assert.ok(stats[index].includes(`>+ ${max - min}</strong>`))
       assert.ok(stats[index].includes('+' + percentage.toFixed(2) + '%'))
     }
