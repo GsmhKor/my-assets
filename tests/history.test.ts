@@ -27,6 +27,8 @@ const render = (snapshots: Snapshot[], currency: Currency = 'JPY', currentRate?:
   ledger: { revision: 1, assets: [], snapshots }, currency, today: '2026-09-18', currentRate, onCorrect: () => {}, onReset: () => {},
 }))
 const panels = (html: string) => [...html.matchAll(/<section class="history-series"[^>]*>(.*?)<\/section>/gs)].map(match => match[1])
+const ranges = (html: string) => [...html.matchAll(/<div class="history-range"[^>]*>(.*?)<\/div>/gs)].map(match => match[1])
+const areas = (html: string) => [...html.matchAll(/<path d="([^"]*)" class="chart-area"/g)].map(match => match[1])
 const line = (html: string, id: string) => html.match(new RegExp('d="([^"]*)" class="chart-line chart-line-' + id + '"'))?.[1]
 const curvePoints = (html: string, id: string) => [...(line(html, id) ?? '').matchAll(/[MLC]\s+([^MLC]+)/g)]
   .map(match => {
@@ -52,7 +54,7 @@ test('history skips unsaved days, spaces saved records equally, and hides x-axis
   assert.ok(panels(html)[0].includes('+50.00%'))
   assert.ok(!html.includes('沿用'))
   assert.ok(!html.includes('history-dates'))
-  const svgContent = html.match(/<svg viewBox="0 0 320 158"[^>]*>(.*?)<\/svg>/s)?.[1]
+  const svgContent = html.match(/<svg viewBox="0 0 320 220"[^>]*>(.*?)<\/svg>/s)?.[1]
   assert.ok(svgContent)
   assert.ok(!/2026-\d{2}-\d{2}/.test(svgContent))
   const cards = [...html.matchAll(/<details\b[^>]*>(.*?)<\/details>/gs)].map(match => match[1])
@@ -120,7 +122,7 @@ test('both currencies use actual amounts, with daily changes above a single char
   for (const currency of ['JPY', 'CNY'] as const) {
     const totals = currency === 'JPY' ? [{ JPY: 50, CNY: 250 }, { JPY: 51, CNY: 260 }] : [{ JPY: 1000, CNY: 5000 }, { JPY: 1040, CNY: 5100 }]
     const html = render([snapshot('2026-09-17', totals[0]), snapshot('2026-09-18', totals[1])], currency)
-    assert.equal((html.match(/<svg viewBox="0 0 320 158"/g) ?? []).length, 1)
+    assert.equal((html.match(/<svg viewBox="0 0 320 220"/g) ?? []).length, 1)
     const total = curvePoints(html, 'total')
     const native = curvePoints(html, 'native')
     assert.deepEqual(total.map(point => point.x), native.map(point => point.x))
@@ -132,11 +134,13 @@ test('both currencies use actual amounts, with daily changes above a single char
     assert.ok(html.indexOf('+2.00%') < html.indexOf('<svg'))
     assert.ok(!html.includes('较起点'))
     const stats = panels(html)
+    const limits = ranges(html)
+    assert.ok(html.indexOf('最高 ') > html.indexOf('</svg>'))
     const unit = currency === 'JPY' ? 1 : 100
     assert.equal(stats.length, 2)
     for (const [index, [min, max, percentage]] of [[100, 103, 3], [50, 51, 2]].entries()) {
-      assert.ok(stats[index].includes('最高 ' + money(max * unit, currency)))
-      assert.ok(stats[index].includes('最低 ' + money(min * unit, currency)))
+      assert.ok(limits[index].includes('最高 ' + money(max * unit, currency)))
+      assert.ok(limits[index].includes('最低 ' + money(min * unit, currency)))
       assert.ok(stats[index].includes(`>+ ${max - min}</strong>`))
       assert.ok(stats[index].includes('+' + percentage.toFixed(2) + '%'))
     }
@@ -212,6 +216,33 @@ test('missing middle rates leave gaps and do not interrupt the native line', () 
   assert.equal((line(html, 'total')?.match(/M/g) ?? []).length, 2)
   assert.ok(!line(html, 'total')?.includes('L'))
   assert.equal((line(html, 'native')?.match(/C/g) ?? []).length, 2)
+  assert.equal(areas(html).length, 0)
+  assert.equal((html.match(/class="chart-point chart-point-total"/g) ?? []).length, 2)
+})
+
+test('gradient fill remains inside each contiguous data segment and its visible axis band', () => {
+  const snapshots = [
+    snapshot('2026-09-14', { JPY: 100, CNY: 10000 }),
+    snapshot('2026-09-15', { JPY: 110, CNY: 10000 }),
+    snapshot('2026-09-16', { JPY: 120, CNY: 10000 }, null),
+    snapshot('2026-09-17', { JPY: 130, CNY: 10000 }),
+    snapshot('2026-09-18', { JPY: 140, CNY: 10000 }),
+  ]
+  const html = render(snapshots)
+  const fill = areas(html)
+  assert.equal(fill.length, 2)
+  const gap = historyScale([{ min: 2100, max: 2140 }, { min: 100, max: 140 }], 1).axisBreak
+  assert.ok(gap)
+  for (const [index, d] of fill.entries()) {
+    const vertices = [...d.matchAll(/[ML]\s+([\d.e+-]+)\s+([\d.e+-]+)/g)].map(match => ({ x: Number(match[1]), y: Number(match[2]) }))
+    assert.equal(vertices[0].x, index === 0 ? 56 : 245)
+    assert.equal(vertices[1].x, index === 0 ? 119 : 308)
+    assert.ok(vertices.every(vertex => vertex.y <= gap.top + 1e-10))
+    assert.equal(vertices.at(-1)!.y, gap.top)
+    assert.ok(d.endsWith(' Z'))
+  }
+  const negative = render([snapshot('2026-09-17', { JPY: -100, CNY: 0 }), snapshot('2026-09-18', { JPY: -50, CNY: 0 })])
+  assert.ok(areas(negative)[0].endsWith(' L 308 16 L 56 16 Z'))
 })
 
 test('zero balances are plotted without inventing a daily percentage', () => {
@@ -277,6 +308,29 @@ test('overlapping, touching and nearby amount ranges use a continuous common axi
   assert.ok(!crossing.includes('class="chart-break"'))
   assert.ok(curvePoints(crossing, 'total')[0].y < curvePoints(crossing, 'native')[0].y)
   assert.ok(curvePoints(crossing, 'total')[1].y > curvePoints(crossing, 'native')[1].y)
+})
+
+test('intermediate amount ticks provide references within continuous and broken axes', () => {
+  const regular = historyScale([{ min: 100, max: 200 }], 1)
+  assert.ok(regular.ticks.length >= 5)
+  const split = historyScale([{ min: 1750000, max: 1850000 }, { min: 6800000, max: 6950000 }], 1)
+  const gap = split.axisBreak
+  assert.ok(gap)
+  assert.ok(split.ticks.some(value => value > split.ticks[0] && value < gap.from))
+  assert.ok(split.ticks.some(value => value > gap.to && value < split.ticks.at(-1)!))
+  assert.ok(split.ticks.every(value => value <= gap.from || value >= gap.to))
+})
+
+test('nonnegative assets never acquire negative axis ticks from padding', () => {
+  for (const unit of [1, 100]) {
+    for (const ranges of [[{ min: 0, max: 0 }], [{ min: 0, max: 100 * unit }], [{ min: unit, max: 2 * unit }], [{ min: 0, max: 0 }, { min: 1000000 * unit, max: 1500000 * unit }]]) {
+      const scale = historyScale(ranges, unit)
+      assert.ok(scale.ticks.every(value => value >= 0))
+      assert.ok(scale.y(0) >= scale.y(ranges[0].max))
+    }
+  }
+  const actualNegative = historyScale([{ min: -100, max: 50 }], 1)
+  assert.ok(actualNegative.ticks.some(value => value < 0))
 })
 
 test('empty, constant, negative and very large amount ranges produce finite distinct ticks', () => {

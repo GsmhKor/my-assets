@@ -65,22 +65,27 @@ test('handles first card, repayment to zero, and unavailable currency conversion
   assert.deepEqual(creditCardDebtSummary(assets, [snapshot('2026-11-16', [asset('信用卡', -100, 'JPY')])], null, today), { total: 100_000, change: null })
 })
 
-test('keeps debt amounts neutral and colors only the daily percentage', () => {
+test('keeps debt totals neutral and renders signed whole-yuan changes without percentages or signed zero', () => {
   const snapshots = [snapshot('2026-11-16', [asset('信用卡', -100_000)])]
-  for (const [amount, text, percent, color, history] of [
-    [-105_000, '1,050', '+5.00%', ' money-up', snapshots],
-    [-80_000, '800', '-20.00%', ' money-down', snapshots],
-    [-100_000, '1,000', '0.00%', '', snapshots],
+  for (const [amount, text, change, color, history] of [
+    [-105_000, '1,050', '+ 50', ' money-up', snapshots],
+    [-80_000, '800', '- 200', ' money-down', snapshots],
+    [-100_000, '1,000', '0', '', snapshots],
     [-120_000, '1,200', '—', '', []],
-    [-120_000, '1,200', '—', '', [snapshot('2026-11-16', [])]],
-    [0, '0', '-100.00%', ' money-down', snapshots],
-    [-100_010, '1,000', '+0.01%', ' money-up', snapshots],
+    [-120_000, '1,200', '+ 1,200', ' money-up', [snapshot('2026-11-16', [])]],
+    [0, '0', '- 1,000', ' money-down', snapshots],
+    [-100_010, '1,000', '0', '', snapshots],
+    [-99_990, '1,000', '0', '', snapshots],
+    [-100_050, '1,001', '+ 1', ' money-up', snapshots],
+    [-99_850, '999', '- 2', ' money-down', snapshots],
+    [-1_334_500, '13,345', '+ 12,345', ' money-up', snapshots],
   ] as const) {
     const html = renderToStaticMarkup(createElement(DebtBalance, { assets: [asset('信用卡', amount)], snapshots: [...history], rate, today }))
     assert.match(html, /class="finance-label">欠款<\/span>/)
     assert.match(html, new RegExp(`<b class="money">[^<]*${text}</b>`))
     assert.ok(html.includes(`class="money debt-change${color}"`))
-    assert.ok(html.includes(`（${percent}）</small>`))
+    assert.ok(html.includes(`（${change}）</small>`))
+    assert.ok(!html.includes('%'))
     assert.ok(!html.includes(`-${text}`))
     assert.ok(!html.includes('negative'))
   }

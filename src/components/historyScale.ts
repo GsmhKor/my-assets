@@ -1,7 +1,7 @@
 export type AmountRange = { min: number | null; max: number | null }
 
 const top = 16
-const bottom = 138
+const bottom = 200
 const breakHeight = 26
 
 // All amounts, including ticks and the omitted interval, use minor currency units.
@@ -22,7 +22,7 @@ export function historyScale(ranges: AmountRange[], unit: number) {
   const magnitude = 10 ** Math.floor(Math.log10(rawStep))
   const step = ([1, 2, 5, 10].find(factor => factor * magnitude >= rawStep) ?? 10) * magnitude
   const bounds = (low: number, high: number) => ({
-    min: Math.floor((low - padding) / step) * step,
+    min: Math.max(min >= 0 ? 0 : -Infinity, Math.floor((low - padding) / step) * step),
     max: Math.ceil((high + padding) / step) * step,
   })
   const lowBand = useBreak ? bounds(lower.min, lower.max) : bounds(min, max)
@@ -37,6 +37,15 @@ export function historyScale(ranges: AmountRange[], unit: number) {
     : bottom - (value - full.min) * pixelsPerUnit
   const axisBreak = omitted ? { ...omitted, top: y(omitted.to), bottom: y(omitted.from) } : null
   const bands = omitted && highBand ? [lowBand, highBand] : [full]
-  const ticks = bands.flatMap(band => [band.min, ...(omitted ? [] : [(band.min + band.max) / 2]), band.max])
+  const rawTickStep = Math.max(visibleSpan / Math.max(Math.floor((bottom - top - (omitted ? breakHeight : 0)) / 32), 1), unit)
+  const tickMagnitude = 10 ** Math.floor(Math.log10(rawTickStep))
+  const tickStep = ([1, 2, 5, 10].find(factor => factor * tickMagnitude >= rawTickStep) ?? 10) * tickMagnitude
+  const ticks = bands.flatMap(band => {
+    const middle: number[] = []
+    for (let value = Math.ceil(band.min / tickStep) * tickStep; value < band.max; value += tickStep) {
+      if (value > band.min && Math.abs(y(value) - y(band.min)) >= 20 && Math.abs(y(value) - y(band.max)) >= 20) middle.push(value)
+    }
+    return [band.min, ...middle, band.max]
+  })
   return { y, ticks, axisBreak, top, bottom }
 }
