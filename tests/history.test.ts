@@ -91,7 +91,7 @@ test('today history chart, card and details use the same current rate as home wh
   assert.ok(oldDetail.includes(money(150_000, 'CNY', 0)))
 })
 
-test('both chart series and history details include investment cash while capital and loans stay separate', () => {
+test('both chart series and history details include investment cash and loans but exclude investment capital', () => {
   const asset = (id: string, source: string, amountMinor: number): Asset => ({
     id, source, currency: 'CNY', amountMinor, updatedDay: '2026-09-17', updatedAt: '2026-09-17T00:00:00Z',
   })
@@ -105,7 +105,7 @@ test('both chart series and history details include investment cash while capita
   assert.ok(curvePoints(html, 'total')[0].y > curvePoints(html, 'total')[1].y)
   assert.deepEqual(curvePoints(html, 'native'), curvePoints(html, 'total'))
   for (const panel of panels(html)) {
-    assert.ok(panel.includes(money(21000, 'CNY', 0)))
+    assert.ok(panel.includes(money(25000, 'CNY', 0)))
     assert.ok(panel.includes('>+ 60</strong>'))
   }
   const detail = renderToStaticMarkup(createElement(HistoryDay, {
@@ -115,7 +115,7 @@ test('both chart series and history details include investment cash while capita
   assert.ok(detail.includes('投资本金'))
   assert.ok(detail.includes('投资现金'))
   assert.ok(detail.includes('投资现金账户'))
-  assert.ok(detail.includes(`class="money">${money(21000, 'CNY', 0)}</span>`))
+  assert.ok(detail.includes(`class="money">${money(25000, 'CNY', 0)}</span>`))
 })
 
 test('both currencies use actual amounts, with daily changes above a single chart', () => {

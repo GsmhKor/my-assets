@@ -78,8 +78,8 @@ export function investmentKind(asset: Pick<Asset, 'source'>): 'capital' | 'cash'
 export function reportedAssetTotals(totals: Totals, assets: readonly Asset[]): Totals {
   const result = { ...totals }
   for (const asset of assets) {
-    // Investment cash is the current balance. Capital is the return baseline, and loans are reported separately.
-    if (asset.source.includes('投资') && investmentKind(asset) !== 'cash') result[asset.currency] -= asset.amountMinor
+    // Capital is the baseline for investment returns, not a second balance.
+    if (investmentKind(asset) === 'capital') result[asset.currency] -= asset.amountMinor
   }
   return result
 }

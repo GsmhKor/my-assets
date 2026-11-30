@@ -29,7 +29,7 @@ test('negative balances, precision and two-way conversion', () => {
   assert.equal(convertedTotal({ JPY: -1000, CNY: 0 }, 'JPY', null), -1000)
 })
 
-test('reported assets include investment cash once, while backup totals retain all rows', () => {
+test('reported assets include investment cash and loans once, while backup totals retain all rows', () => {
   const rows: Asset[] = [
     { id: 'capital', source: '投资本金', currency: 'CNY', amountMinor: 10000, updatedDay: '2026-09-15', updatedAt: first.toISOString() },
     { id: 'cash', source: '投资现金', currency: 'CNY', amountMinor: 12000, updatedDay: '2026-09-15', updatedAt: first.toISOString() },
@@ -42,12 +42,12 @@ test('reported assets include investment cash once, while backup totals retain a
   assert.equal(investmentKind({ source: '投资现金 ' }), null)
   const saved = recordSnapshot(EMPTY_LEDGER, rows, rate, first)
   assert.deepEqual(saved.snapshots[0].totals, { JPY: 500, CNY: 25000 })
-  assert.deepEqual(reportedAssetTotals(saved.snapshots[0].totals, saved.snapshots[0].assets), { JPY: 500, CNY: 12000 })
+  assert.deepEqual(reportedAssetTotals(saved.snapshots[0].totals, saved.snapshots[0].assets), { JPY: 500, CNY: 15000 })
   const restored = parseBackup(exportBackup(saved), '2026-09-15')
   assert.deepEqual(restored.assets, rows)
   assert.deepEqual(restored.snapshots, saved.snapshots)
-  assert.deepEqual(reportedAssetTotals(restored.snapshots[0].totals, restored.snapshots[0].assets), { JPY: 500, CNY: 12000 })
-  assert.equal(totalChangeAmount(2900, restored.snapshots, 'JPY', rate, '2026-09-16'), 0)
+  assert.deepEqual(reportedAssetTotals(restored.snapshots[0].totals, restored.snapshots[0].assets), { JPY: 500, CNY: 15000 })
+  assert.equal(totalChangeAmount(3500, restored.snapshots, 'JPY', rate, '2026-09-16'), 0)
   assert.deepEqual(investmentSummary(rows, rate), { cash: 12000, returnPercent: 20 })
   assert.deepEqual(investmentSummary(rows, rate, 'JPY'), { cash: 2400, returnPercent: 20 })
   assert.deepEqual(investmentSummary(rows, { ...rate, cnyToJpy: 21 }, 'JPY'), { cash: 2520, returnPercent: 20 })
@@ -57,7 +57,7 @@ test('reported assets include investment cash once, while backup totals retain a
   assert.deepEqual(investmentSummary(rows.filter(asset => asset.id !== 'cash'), rate), { cash: 0, returnPercent: null })
   assert.deepEqual(investmentSummary(rows.map(asset => asset.id === 'capital' ? { ...asset, amountMinor: 0 } : asset), rate), { cash: 12000, returnPercent: null })
   const yenCash = rows.map(asset => asset.id === 'cash' ? { ...asset, currency: 'JPY' as const, amountMinor: 2400 } : asset)
-  assert.deepEqual(reportedAssetTotals(sumAssets(yenCash), yenCash), { JPY: 2900, CNY: 0 })
+  assert.deepEqual(reportedAssetTotals(sumAssets(yenCash), yenCash), { JPY: 2900, CNY: 3000 })
   assert.deepEqual(investmentSummary(yenCash, rate), { cash: 12000, returnPercent: 20 })
   assert.deepEqual(investmentSummary(yenCash, null), { cash: null, returnPercent: null })
   assert.deepEqual(investmentSummary(yenCash, null, 'JPY'), { cash: 2400, returnPercent: null })
@@ -67,6 +67,7 @@ test('reported assets include investment cash once, while backup totals retain a
   assert.equal(lentOutTotal(rows, null, 'JPY'), null)
   assert.equal(lentOutTotal(rows.filter(asset => asset.id !== 'ordinary'), rate), 0)
   const yenLoan = rows.map(asset => asset.id === 'ordinary' ? { ...asset, currency: 'JPY' as const, amountMinor: 600 } : asset)
+  assert.deepEqual(reportedAssetTotals(sumAssets(yenLoan), yenLoan), { JPY: 1100, CNY: 12000 })
   assert.equal(lentOutTotal(yenLoan, rate), 3000)
   assert.equal(lentOutTotal(yenLoan, null), null)
   assert.equal(lentOutTotal(yenLoan, null, 'JPY'), 600)
