@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Asset, Currency, HistoryPoint, Rate, Snapshot } from '../domain/ledger'
-import { convertedTotal, currencyName, historyDisplayRate, money, ordinaryTotals } from '../domain/ledger'
+import { convertedTotal, currencyName, historyDisplayRate, money, reportedAssetTotals } from '../domain/ledger'
 import { Icon } from './Icon'
 import { balanceChange, formatMoneyChange, moneyChangeClass } from './balanceChange'
 
@@ -48,8 +48,8 @@ export function HistoryDay({ point, previous, currency, today, currentRate, onCo
   onToggle: (open: boolean) => void
 }) {
   const nativeLabel = `实际${currencyName(currency)}资产`
-  const totals = ordinaryTotals(point.snapshot.totals, point.snapshot.assets)
-  const previousTotals = previous ? ordinaryTotals(previous.totals, previous.assets) : null
+  const totals = reportedAssetTotals(point.snapshot.totals, point.snapshot.assets)
+  const previousTotals = previous ? reportedAssetTotals(previous.totals, previous.assets) : null
   const displayRate = historyDisplayRate(point.snapshot, today, currentRate)
   const total = convertedTotal(totals, currency, displayRate)
   const previousTotal = previousTotals ? convertedTotal(previousTotals, currency, displayRate) : null

@@ -1,6 +1,6 @@
 import { useId, useMemo } from 'react'
 import type { Asset, Currency, Ledger, Rate } from '../domain/ledger'
-import { convertedTotal, historyBetween, historyDisplayRate, money, ordinaryTotals } from '../domain/ledger'
+import { convertedTotal, historyBetween, historyDisplayRate, money, reportedAssetTotals } from '../domain/ledger'
 import { HistoryList } from './HistoryList'
 import { formatMoneyChange, moneyChangeClass } from './balanceChange'
 import { historyScale } from './historyScale'
@@ -12,7 +12,7 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
   const fillId = `${useId()}-history-fill`
   const from = ledger.snapshots[0]?.day ?? today
   const points = useMemo(() => historyBetween(ledger.snapshots, from, today), [ledger.snapshots, from, today])
-  const pointTotals = points.map(point => ordinaryTotals(point.snapshot.totals, point.snapshot.assets))
+  const pointTotals = points.map(point => reportedAssetTotals(point.snapshot.totals, point.snapshot.assets))
   const amounts = points.map((point, index) => convertedTotal(pointTotals[index], currency, historyDisplayRate(point.snapshot, today, currentRate)))
   const nativeAmounts = pointTotals.map(totals => totals[currency])
   const nativeLabel = '实际资产'

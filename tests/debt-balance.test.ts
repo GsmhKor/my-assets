@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import type { ViteDevServer } from 'vite'
 import type { Asset, Rate, Snapshot } from '../src/domain/ledger.ts'
-import { creditCardDebtSummary, creditCardDebtTotal, ordinaryTotals, sumAssets } from '../src/domain/ledger.ts'
+import { creditCardDebtSummary, creditCardDebtTotal, reportedAssetTotals, sumAssets } from '../src/domain/ledger.ts'
 
 const today = '2026-11-17'
 const rate: Rate = { cnyToJpy: 20, date: today, fetchedAt: `${today}T00:00:00Z`, source: 'Frankfurter' }
@@ -29,7 +29,7 @@ test('sums only credit card names in either currency and presents the absolute a
   assert.equal(creditCardDebtTotal([asset('信用卡', 50_000)], rate), 50_000)
   assert.equal(creditCardDebtTotal([], null), 0)
   assert.ok(!Object.is(creditCardDebtTotal([asset('信用卡', 0)], null), -0))
-  assert.equal(ordinaryTotals(sumAssets(assets), assets).CNY, 8_910_000)
+  assert.equal(reportedAssetTotals(sumAssets(assets), assets).CNY, 8_910_000)
 })
 
 test('increasing negative card balances counts as a positive debt increase', () => {

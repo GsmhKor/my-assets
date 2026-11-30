@@ -91,7 +91,7 @@ test('today history chart, card and details use the same current rate as home wh
   assert.ok(oldDetail.includes(money(150_000, 'CNY', 0)))
 })
 
-test('investment rows remain in history details while both chart series exclude their balances', () => {
+test('both chart series and history details include investment cash while capital and loans stay separate', () => {
   const asset = (id: string, source: string, amountMinor: number): Asset => ({
     id, source, currency: 'CNY', amountMinor, updatedDay: '2026-09-17', updatedAt: '2026-09-17T00:00:00Z',
   })
@@ -102,11 +102,12 @@ test('investment rows remain in history details while both chart series exclude 
     { ...snapshot('2026-09-18', { JPY: 0, CNY: 35000 }), assets: secondAssets },
   ], 'CNY')
   assert.equal(curvePoints(html, 'total').length, 2)
-  assert.equal(curvePoints(html, 'total')[0].y, curvePoints(html, 'total')[1].y)
-  assert.equal(curvePoints(html, 'native')[0].y, curvePoints(html, 'native')[1].y)
-  assert.ok(html.includes(money(3000, 'CNY', 0)))
-  assert.ok(!panels(html)[0].includes(money(35000, 'CNY', 0)))
-  assert.ok(html.includes('较上次记录'))
+  assert.ok(curvePoints(html, 'total')[0].y > curvePoints(html, 'total')[1].y)
+  assert.deepEqual(curvePoints(html, 'native'), curvePoints(html, 'total'))
+  for (const panel of panels(html)) {
+    assert.ok(panel.includes(money(21000, 'CNY', 0)))
+    assert.ok(panel.includes('>+ 60</strong>'))
+  }
   const detail = renderToStaticMarkup(createElement(HistoryDay, {
     point: { day: '2026-09-18', snapshot: { ...snapshot('2026-09-18', { JPY: 0, CNY: 35000 }), assets: secondAssets } },
     currency: 'CNY', today: '2026-09-18', onCorrect: () => {}, onToggle: () => {}, open: true, busy: false,
@@ -114,7 +115,7 @@ test('investment rows remain in history details while both chart series exclude 
   assert.ok(detail.includes('投资本金'))
   assert.ok(detail.includes('投资现金'))
   assert.ok(detail.includes('投资现金账户'))
-  assert.ok(detail.includes(money(3000, 'CNY', 0)))
+  assert.ok(detail.includes(`class="money">${money(21000, 'CNY', 0)}</span>`))
 })
 
 test('both currencies use actual amounts, with daily changes above a single chart', () => {
@@ -145,18 +146,19 @@ test('both currencies use actual amounts, with daily changes above a single char
   }
 })
 
-test('historical CNY change shows a 990 investment without mixing exchange rate movement', () => {
+test('a transfer into investment cash does not change the reported historical balance at the comparison rate', () => {
+  const cash: Asset = { id: 'cash', source: '投资现金', currency: 'CNY', amountMinor: 99_000, updatedDay: '2026-09-18', updatedAt: '2026-09-18T00:00:00Z' }
   const snapshots = [
     snapshot('2026-09-17', { JPY: 20000, CNY: 1_000_000 }),
-    snapshot('2026-09-18', { JPY: 20000, CNY: 901_000 }, { ...rate, date: '2026-09-18', cnyToJpy: 21 }),
+    { ...snapshot('2026-09-18', { JPY: 20000, CNY: 901_000 + cash.amountMinor }, { ...rate, date: '2026-09-18', cnyToJpy: 21 }), assets: [cash] },
   ]
   const html = render(snapshots, 'CNY')
-  assert.ok(panels(html)[0].includes('>- 990</strong>'))
+  assert.ok(panels(html)[0].includes('class="chart-change-values"><strong class="money">0</strong>'))
   const detail = renderToStaticMarkup(createElement(HistoryDay, {
     point: { day: '2026-09-18', snapshot: snapshots[1] }, previous: snapshots[0],
     currency: 'CNY', today: '2026-09-18', onCorrect: () => {}, onToggle: () => {}, open: true, busy: false,
   }))
-  assert.ok(detail.includes('总资产 <span class="money money-down">- 990</span>'))
+  assert.ok(detail.includes('总资产 <span class="money">0</span>'))
 })
 
 test('past dates never borrow a current or earlier quote when their own daily quote is missing', () => {

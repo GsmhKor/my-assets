@@ -75,10 +75,11 @@ export function investmentKind(asset: Pick<Asset, 'source'>): 'capital' | 'cash'
   if (asset.source === '投资现金') return 'cash'
   return null
 }
-export function ordinaryTotals(totals: Totals, assets: readonly Asset[]): Totals {
+export function reportedAssetTotals(totals: Totals, assets: readonly Asset[]): Totals {
   const result = { ...totals }
   for (const asset of assets) {
-    if (asset.source.includes('投资')) result[asset.currency] -= asset.amountMinor
+    // Investment cash is the current balance. Capital is the return baseline, and loans are reported separately.
+    if (asset.source.includes('投资') && investmentKind(asset) !== 'cash') result[asset.currency] -= asset.amountMinor
   }
   return result
 }
@@ -234,6 +235,6 @@ export function totalChangeAmount(current: number | null, snapshots: Snapshot[],
   const previous = previousBalanceSnapshot(snapshots, today)
   if (current === null || !previous) return null
   // Compare balances at the same exchange rate so a rate refresh is not shown as a deposit or withdrawal.
-  const previousTotal = convertedTotal(ordinaryTotals(previous.totals, previous.assets), currency, rate)
+  const previousTotal = convertedTotal(reportedAssetTotals(previous.totals, previous.assets), currency, rate)
   return previousTotal === null ? null : current - previousTotal
 }

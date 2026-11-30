@@ -4,8 +4,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 import type { ViteDevServer } from 'vite'
-import type { Rate, Snapshot, Totals } from '../src/domain/ledger.ts'
-import { convertedTotal, totalChangeAmount } from '../src/domain/ledger.ts'
+import type { Asset, Rate, Snapshot, Totals } from '../src/domain/ledger.ts'
+import { convertedTotal, reportedAssetTotals, sumAssets, totalChangeAmount } from '../src/domain/ledger.ts'
 
 const today = '2026-09-20'
 const rate: Rate = { cnyToJpy: 20, date: '2026-09-19', fetchedAt: '2026-09-19T00:00:00Z', source: 'Frankfurter' }
@@ -24,13 +24,23 @@ test('compares current total with yesterday at the current exchange rate in eith
   assert.equal(totalChangeAmount(9500, snapshots, 'CNY', rate, today), -500)
 })
 
-test('a 990 CNY investment reduces the ordinary total by exactly 990 despite an exchange rate change', () => {
+test('adding to and withdrawing from investment leave the home total unchanged at the comparison rate', () => {
   const currentRate = { ...rate, cnyToJpy: 21 }
-  const previous = snapshot('2026-09-19', { JPY: 20000, CNY: 1_000_000 })
-  const current = convertedTotal({ JPY: 20000, CNY: 901_000 }, 'CNY', currentRate)
-  assert.equal(totalChangeAmount(current, [previous], 'CNY', currentRate, today), -99_000)
-  const oldComparison = convertedTotal(previous.totals, 'CNY', previous.rate)
-  assert.notEqual(current! - oldComparison!, -99_000)
+  const balances = (cash: number): Asset[] => [
+    { id: 'bank-cny', source: '人民币账户', currency: 'CNY', amountMinor: 1_000_000 - cash, updatedDay: today, updatedAt: rate.fetchedAt },
+    { id: 'bank-jpy', source: '日元账户', currency: 'JPY', amountMinor: 20_000, updatedDay: today, updatedAt: rate.fetchedAt },
+    { id: 'capital', source: '投资本金', currency: 'CNY', amountMinor: cash, updatedDay: today, updatedAt: rate.fetchedAt },
+    { id: 'cash', source: '投资现金', currency: 'CNY', amountMinor: cash, updatedDay: today, updatedAt: rate.fetchedAt },
+  ]
+  for (const [before, after] of [[0, 99_000], [99_000, 0]]) {
+    const previousAssets = balances(before)
+    const previous = { ...snapshot('2026-09-19', sumAssets(previousAssets)), assets: previousAssets }
+    const currentAssets = balances(after)
+    const current = convertedTotal(reportedAssetTotals(sumAssets(currentAssets), currentAssets), 'CNY', currentRate)
+    assert.equal(totalChangeAmount(current, [previous], 'CNY', currentRate, today), 0)
+    const oldComparison = convertedTotal(reportedAssetTotals(previous.totals, previous.assets), 'CNY', previous.rate)
+    assert.notEqual(current, oldComparison)
+  }
 })
 
 test('carries the latest earlier snapshot into yesterday, excluding today and future entries', () => {

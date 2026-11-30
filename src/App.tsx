@@ -9,7 +9,7 @@ import { Icon } from './components/Icon'
 import { ThemeToggle } from './components/ThemeToggle'
 import { themeDetails, themePreference } from './domain/theme'
 import { balanceChange, formatMoneyChange, moneyChangeClass } from './components/balanceChange'
-import { convertedTotal, correctSnapshotAmount, currencyName, investmentSummary, lentOutTotal, localDay, money, ordinaryTotals, recordSnapshot, removeAsset, resetHistory, saveAsset, sumAssets, validRate } from './domain/ledger'
+import { convertedTotal, correctSnapshotAmount, currencyName, investmentSummary, lentOutTotal, localDay, money, recordSnapshot, removeAsset, reportedAssetTotals, resetHistory, saveAsset, sumAssets, validRate } from './domain/ledger'
 import type { Asset, Currency, Draft, Ledger, Rate } from './domain/ledger'
 import { assetSortLabels, assetSortPreference, nextAssetSort, sortAssets } from './domain/assetSort'
 import type { AssetSortOrder } from './domain/assetSort'
@@ -257,7 +257,7 @@ export default function App() {
       await mutate(() => restored, revision); setMessage('备份已恢复。')
     } catch (error) { setMessage(errorText(error)) }
   }
-  const totals = ordinaryTotals(sumAssets(ledger?.assets ?? []), ledger?.assets ?? [])
+  const totals = reportedAssetTotals(sumAssets(ledger?.assets ?? []), ledger?.assets ?? [])
   const total = convertedTotal(totals, currency, rate)
   const investment = investmentSummary(ledger?.assets ?? [], rate)
   const lentOut = lentOutTotal(ledger?.assets ?? [], rate)
