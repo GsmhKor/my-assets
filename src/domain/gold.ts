@@ -7,6 +7,7 @@ export type GoldTrade = {
   unitPrice: number
   grams: number
   amountFen: number
+  receivedYuan?: number
 }
 
 const weightTolerance = 1e-9
@@ -15,11 +16,16 @@ export function goldSaleFee(amountFen: number) {
   return Math.round(amountFen / 250)
 }
 
+export function goldSaleProceedsFen(trade: GoldTrade) {
+  return trade.receivedYuan === undefined ? trade.amountFen - goldSaleFee(trade.amountFen) : trade.receivedYuan * 100
+}
+
 export function summarizeGoldTrades(records: readonly GoldTrade[]) {
   let grams = 0
   let costFen = 0
   let realizedFen = 0
-  const saleProfits = new Map<string, number>()
+  let salesWithoutCost = 0
+  const sales = new Map<string, { profitFen: number } | { gramsWithoutCost: number }>()
 
   for (let index = records.length - 1; index >= 0; index--) {
     const trade = records[index]
@@ -30,14 +36,22 @@ export function summarizeGoldTrades(records: readonly GoldTrade[]) {
       continue
     }
     const remaining = grams - trade.grams
-    if (remaining < -weightTolerance) throw new Error('有卖出记录超过当时的持仓，请检查买卖克数。')
+    if (remaining < -weightTolerance) {
+      // An external sale can consume more gold than was recorded locally.
+      // Consume the documented holdings, but leave this sale's profit unknown.
+      grams = 0
+      costFen = 0
+      salesWithoutCost++
+      sales.set(trade.id, { gramsWithoutCost: -remaining })
+      continue
+    }
     const soldCost = remaining <= weightTolerance ? costFen : Math.round(costFen * trade.grams / grams)
-    const profit = trade.amountFen - goldSaleFee(trade.amountFen) - soldCost
+    const profit = Math.round((goldSaleProceedsFen(trade) - soldCost) * 100) / 100
     grams = remaining <= weightTolerance ? 0 : remaining
     costFen -= soldCost
     realizedFen += profit
-    saleProfits.set(trade.id, profit)
+    sales.set(trade.id, { profitFen: profit })
   }
 
-  return { grams, costFen, realizedFen, saleProfits }
+  return { grams, costFen, realizedFen: Math.round(realizedFen * 100) / 100, salesWithoutCost, sales }
 }

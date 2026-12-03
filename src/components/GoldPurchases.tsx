@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { goldSaleFee, summarizeGoldTrades } from '../domain/gold'
+import { goldSaleFee, goldSaleProceedsFen, summarizeGoldTrades } from '../domain/gold'
 import type { GoldSide, GoldTrade } from '../domain/gold'
 import { localDay } from '../domain/ledger'
 import { readGoldTrades, saveGoldTrade } from '../services/database'
 import { moneyChangeClass } from './balanceChange'
 import './GoldPurchases.css'
 
-const yuan = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const weight = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 })
-const formatFen = (fen: number) => yuan.format(fen / 100)
+const decimal = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
+const formatFen = (fen: number) => decimal.format(fen / 100)
 const signedFen = (fen: number) => `${fen > 0 ? '+' : ''}${formatFen(fen)}`
 const roundMoney = (value: number) => Math.round(value + Number.EPSILON * Math.abs(value))
 
@@ -36,6 +35,7 @@ export function GoldPurchases({ disabled }: { disabled: boolean }) {
 
   const totals = summarizeGoldTrades(records ?? [])
   const average = totals.grams > 0 ? totals.costFen / 100 / totals.grams : null
+  const hasOnlyUnknownSales = totals.salesWithoutCost > 0 && totals.salesWithoutCost === totals.sales.size
   const action = side === 'buy' ? '买入' : '卖出'
 
   function edit(record: GoldTrade) {
@@ -67,10 +67,25 @@ export function GoldPurchases({ disabled }: { disabled: boolean }) {
       setError('请输入有效的单价、克数或金额。')
       return
     }
+    const trade: GoldTrade = { id: editing?.id ?? crypto.randomUUID(), day: editing?.day ?? localDay(), side, unitPrice, grams, amountFen }
+    if (side === 'sell') {
+      const suggested = editing?.receivedYuan ?? goldSaleProceedsFen(trade) / 100
+      const input = window.prompt('请输入支付宝实际到账金额（元）。留空则按 0.4% 扣费计算。', suggested.toFixed(4))
+      if (input === null) return
+      const value = input.trim()
+      if (value) {
+        const amount = Number(value)
+        if (!/^(?:\d+(?:\.\d{0,4})?|\.\d{1,4})$/.test(value) || !Number.isSafeInteger(roundMoney(amount * 10_000))) {
+          setError('请输入有效的到账金额，最多 4 位小数。')
+          return
+        }
+        trade.receivedYuan = amount
+      }
+    }
     setSaving(true)
     setError('')
     try {
-      setRecords(await saveGoldTrade({ id: editing?.id ?? crypto.randomUUID(), day: editing?.day ?? localDay(), side, unitPrice, grams, amountFen }, editing !== null))
+      setRecords(await saveGoldTrade(trade, editing !== null))
       setEditing(null)
       setQuantity('')
     } catch (error) {
@@ -84,9 +99,10 @@ export function GoldPurchases({ disabled }: { disabled: boolean }) {
     <div className="section-heading"><h1>买金</h1><span className="local-badge gold-beta">Beta</span></div>
     <section className="card gold-panel" aria-labelledby="gold-average">
       <h2 id="gold-average">持仓平均买入价</h2>
-      <p className="gold-average money">{average === null ? '—' : yuan.format(average)} <small>元/克</small></p>
-      <p className="small muted">持仓 {weight.format(totals.grams)} 克 · 成本 {formatFen(totals.costFen)} 元</p>
-      <p className="small muted">已实现盈亏 <strong className={`money${moneyChangeClass(totals.realizedFen)}`}>{signedFen(totals.realizedFen)} 元</strong></p>
+      <p className="gold-average money">{average === null ? '—' : decimal.format(average)} <small>元/克</small></p>
+      <p className="small muted">持仓 {decimal.format(totals.grams)} 克 · 成本 {formatFen(totals.costFen)} 元</p>
+      <p className="small muted">已实现盈亏 <strong className={`money${moneyChangeClass(totals.realizedFen)}`}>{hasOnlyUnknownSales ? '—' : `${signedFen(totals.realizedFen)} 元`}</strong></p>
+      {totals.salesWithoutCost > 0 && <p className="small muted">{totals.salesWithoutCost} 笔卖出缺少买入成本，未计入盈亏。</p>}
     </section>
     <form ref={form} className="card gold-panel gold-form" onSubmit={event => void save(event)}>
       <h2>{editing ? '修改交易' : '记录交易'}</h2>
@@ -113,11 +129,17 @@ export function GoldPurchases({ disabled }: { disabled: boolean }) {
         : records.length === 0 ? <p className="small muted">暂无交易记录。</p>
         : <ul className="gold-records">{records.map(record => {
           const sold = record.side === 'sell'
-          const fee = sold ? goldSaleFee(record.amountFen) : 0
-          const profit = totals.saleProfits.get(record.id)
+          const paidFen = sold ? goldSaleProceedsFen(record) : record.amountFen
+          const sale = totals.sales.get(record.id)
           return <li key={record.id}>
-            <div><strong>{sold ? '卖出' : '买入'} {weight.format(record.grams)} 克</strong><small className="muted">{record.day} · {yuan.format(record.unitPrice)} 元/克</small><button className="text-button" type="button" disabled={disabled || saving} onClick={() => edit(record)}>修改</button></div>
-            <div><strong className="money">{sold ? '到账' : '支出'} {formatFen(record.amountFen - fee)} 元</strong>{profit !== undefined && <><small className="muted">手续费 {formatFen(fee)} 元</small><small className={`money${moneyChangeClass(profit)}`}>盈亏 {signedFen(profit)} 元</small></>}</div>
+            <div><strong>{sold ? '卖出' : '买入'} {decimal.format(record.grams)} 克</strong><small className="muted">{record.day} · {decimal.format(record.unitPrice)} 元/克</small><button className="text-button" type="button" disabled={disabled || saving} onClick={() => edit(record)}>修改</button></div>
+            <div>
+              <strong className="money">{sold ? '到账' : '支出'} {formatFen(paidFen)} 元</strong>
+              {sold && <small className="muted">手续费（按 0.4%）{formatFen(goldSaleFee(record.amountFen))} 元</small>}
+              {sale && ('profitFen' in sale
+                ? <small className={`money${moneyChangeClass(sale.profitFen)}`}>盈亏 {signedFen(sale.profitFen)} 元</small>
+                : <small className="muted">{decimal.format(sale.gramsWithoutCost)} 克缺少买入成本</small>)}
+            </div>
           </li>
         })}</ul>}
     </section>

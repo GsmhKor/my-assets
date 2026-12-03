@@ -1,7 +1,6 @@
 import { openDB } from 'idb'
 import { EMPTY_LEDGER } from '../domain/ledger.ts'
 import type { Ledger } from '../domain/ledger.ts'
-import { summarizeGoldTrades } from '../domain/gold.ts'
 import type { GoldTrade } from '../domain/gold.ts'
 
 export const DB_NAME = 'my-assets-db'
@@ -29,7 +28,6 @@ export async function saveGoldTrade(trade: GoldTrade, editing: boolean): Promise
   try {
     const records: GoldTrade[] = (await tx.store.get(GOLD_TRADES)) ?? []
     const updated = editing ? records.map(record => record.id === trade.id ? trade : record) : [trade, ...records]
-    summarizeGoldTrades(updated)
     await tx.store.put(updated, GOLD_TRADES)
     await tx.done
     return updated
