@@ -4,6 +4,7 @@ import { AssetEditor } from './components/AssetEditor'
 import { History } from './components/History'
 import { TotalBalance } from './components/TotalBalance'
 import { DebtBalance } from './components/DebtBalance'
+import { GoldPurchases } from './components/GoldPurchases'
 import { RateHistory } from './components/RateHistory'
 import { Icon } from './components/Icon'
 import { ThemeToggle } from './components/ThemeToggle'
@@ -27,8 +28,14 @@ import emptyAssetsCat from './assets/cat-empty-bills.webp'
 import settingsPrivacyCat from './assets/cat-settings-privacy.webp'
 import './App.css'
 
-type Tab = 'home' | 'assets' | 'history' | 'settings'
-const tabs: { id: Tab; label: string; image?: string }[] = [{ id: 'home', label: '首页', image: homeCat }, { id: 'assets', label: '资产', image: assetsCat }, { id: 'history', label: '历史', image: historyCat }, { id: 'settings', label: '设置', image: settingsCat }]
+type Tab = 'home' | 'assets' | 'history' | 'gold' | 'settings'
+const tabs: { id: Tab; label: string; image?: string }[] = [
+  { id: 'home', label: '首页', image: homeCat },
+  { id: 'assets', label: '资产', image: assetsCat },
+  { id: 'history', label: '历史', image: historyCat },
+  { id: 'gold', label: '买金' },
+  { id: 'settings', label: '设置', image: settingsCat },
+]
 function preference(key: string, fallback: string) { try { return localStorage.getItem(`my-assets-${key}`) ?? fallback } catch { return fallback } }
 function remember(key: string, value: string) { try { localStorage.setItem(`my-assets-${key}`, value) } catch { /* storage may be unavailable */ } }
 function errorText(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试。' }
@@ -282,7 +289,7 @@ export default function App() {
       <header className="app-header">
         <div className="brand"><img src={`${import.meta.env.BASE_URL}pwa-192x192-v1.8.0.png`} alt="" /><div className="brand-title"><strong>资金账本</strong><small className="brand-version">{__APP_VERSION__}</small></div></div>
         <div className="header-actions">
-          {tab !== 'settings' && <button type="button" className="local-badge currency-toggle" aria-label={`当前币种：${currencyName(currency)}，点击切换为${currencyName(currency === 'JPY' ? 'CNY' : 'JPY')}`} title="切换登记与统计币种" onClick={() => setCurrency(value => value === 'JPY' ? 'CNY' : 'JPY')}>{currencyName(currency)}</button>}
+          {tab !== 'settings' && tab !== 'gold' && <button type="button" className="local-badge currency-toggle" aria-label={`当前币种：${currencyName(currency)}，点击切换为${currencyName(currency === 'JPY' ? 'CNY' : 'JPY')}`} title="切换登记与统计币种" onClick={() => setCurrency(value => value === 'JPY' ? 'CNY' : 'JPY')}>{currencyName(currency)}</button>}
         </div>
       </header>
       {snapshotError && <p className="notice small" role="status">{snapshotError}</p>}
@@ -305,6 +312,7 @@ export default function App() {
           <section className={`card assets-list${visibleAssets.length ? ' assets-list-filled' : ''}`}>{visibleAssets.length ? assetRows(visibleAssets) : <div className="empty"><img src={emptyAssetsCat} alt="" /><h2>从第一份资产开始</h2><p>点击右下角猫咪，填写来源和当前余额。</p><button className="text-button" onClick={() => edit()}>记录资产</button></div>}</section>
         </>}
         {tab === 'history' && <History ledger={ledger} currency={currency} today={today} currentRate={rate} onCorrect={correctHistorical} onReset={() => void resetHistorical()} busy={busy} />}
+        {tab === 'gold' && <GoldPurchases disabled={busy} />}
         {tab === 'settings' && <>
           <div className="section-heading"><h1>设置</h1></div>
           <div className="settings-grid">
@@ -317,8 +325,8 @@ export default function App() {
         </>}
       </>}
     </main>
-    {ledger && !loadError && tab !== 'settings' && <button className="floating-add" onClick={() => edit()} disabled={busy} aria-label="记录资产" title="记录资产" />}
-    <nav className="tab-bar" aria-label="主导航">{tabs.map(item => <button key={item.id} className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>{item.image ? <img src={item.image} alt="" /> : <Icon name="settings" size={28} />}<span>{item.label}</span></button>)}</nav>
+    {ledger && !loadError && tab !== 'settings' && tab !== 'gold' && <button className="floating-add" onClick={() => edit()} disabled={busy} aria-label="记录资产" title="记录资产" />}
+    <nav className="tab-bar" aria-label="主导航">{tabs.map(item => <button key={item.id} className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>{item.image ? <img src={item.image} alt="" /> : <Icon name="gold" size={28} />}<span>{item.label}</span></button>)}</nav>
     {editor && <AssetEditor asset={editor.asset} history={editor.history} currency={currency} rate={rate} previous={editor.asset && !editor.history ? ledger?.snapshots.findLast(snapshot => snapshot.day < editor.asset!.updatedDay) : undefined} onClose={() => setEditor(null)} onSave={save} onDelete={remove} />}
     {message && <div className="toast" role="status">{message}</div>}
   </div>

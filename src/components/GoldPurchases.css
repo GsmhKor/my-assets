@@ -1,0 +1,14 @@
+.gold-purchases { display: grid; gap: 14px; }
+.gold-purchases .section-heading { margin-bottom: 0; }
+.gold-beta { min-height: 0; }
+.gold-panel { padding: 18px; }
+.gold-panel h2 { margin-bottom: 8px; }
+.gold-average { margin-bottom: 6px; font-size: clamp(24px, 7vw, 36px); font-weight: 750; }
+.gold-average small { color: var(--muted); font-weight: 500; }
+.gold-form { display: grid; gap: 12px; }
+.gold-form h2, .gold-form .currency-switch, .gold-form .error-message { margin: 0; }
+.gold-records { list-style: none; padding: 0; margin: 0; }
+.gold-records li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; overflow-wrap: anywhere; }
+.gold-records li + li { border-top: 1px solid var(--border); }
+.gold-records li > div:last-child { text-align: right; }
+.gold-records small { display: block; }

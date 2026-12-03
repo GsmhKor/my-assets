@@ -4,6 +4,17 @@ import type { Ledger } from '../domain/ledger.ts'
 
 export const DB_NAME = 'my-assets-db'
 const STORE = 'state'
+const GOLD_PURCHASES = 'gold-purchases'
+
+export type GoldPurchase = {
+  id: string
+  day: string
+  unitPrice: number
+  grams: number
+  amountFen: number
+  feeFen: number
+}
+
 let connection: ReturnType<typeof openDB> | undefined
 function database() {
   if (!connection) connection = openDB(DB_NAME, 1, {
@@ -15,6 +26,17 @@ function database() {
 }
 export async function readLedger(): Promise<Ledger> {
   return (await (await database()).get(STORE, 'ledger')) ?? structuredClone(EMPTY_LEDGER)
+}
+export async function readGoldPurchases(): Promise<GoldPurchase[]> {
+  return (await (await database()).get(STORE, GOLD_PURCHASES)) ?? []
+}
+export async function addGoldPurchase(purchase: GoldPurchase): Promise<GoldPurchase[]> {
+  const db = await database()
+  const tx = db.transaction(STORE, 'readwrite')
+  const records: GoldPurchase[] = (await tx.store.get(GOLD_PURCHASES)) ?? []
+  const updated = [purchase, ...records]
+  await Promise.all([tx.store.put(updated, GOLD_PURCHASES), tx.done])
+  return updated
 }
 export async function changeLedger(expectedRevision: number, transform: (ledger: Ledger) => Ledger): Promise<Ledger> {
   const db = await database()
