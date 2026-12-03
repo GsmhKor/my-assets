@@ -1,11 +1,9 @@
 import { openDB } from 'idb'
 import { EMPTY_LEDGER } from '../domain/ledger.ts'
 import type { Ledger } from '../domain/ledger.ts'
-import type { GoldTrade } from '../domain/gold.ts'
 
 export const DB_NAME = 'my-assets-db'
 const STORE = 'state'
-const GOLD_TRADES = 'gold-purchases'
 
 let connection: ReturnType<typeof openDB> | undefined
 function database() {
@@ -18,24 +16,6 @@ function database() {
 }
 export async function readLedger(): Promise<Ledger> {
   return (await (await database()).get(STORE, 'ledger')) ?? structuredClone(EMPTY_LEDGER)
-}
-export async function readGoldTrades(): Promise<GoldTrade[]> {
-  return (await (await database()).get(STORE, GOLD_TRADES)) ?? []
-}
-export async function saveGoldTrade(trade: GoldTrade, editing: boolean): Promise<GoldTrade[]> {
-  const db = await database()
-  const tx = db.transaction(STORE, 'readwrite')
-  try {
-    const records: GoldTrade[] = (await tx.store.get(GOLD_TRADES)) ?? []
-    const updated = editing ? records.map(record => record.id === trade.id ? trade : record) : [trade, ...records]
-    await tx.store.put(updated, GOLD_TRADES)
-    await tx.done
-    return updated
-  } catch (error) {
-    try { tx.abort() } catch { /* transaction may already have aborted */ }
-    await tx.done.catch(() => {})
-    throw error
-  }
 }
 export async function changeLedger(expectedRevision: number, transform: (ledger: Ledger) => Ledger): Promise<Ledger> {
   const db = await database()

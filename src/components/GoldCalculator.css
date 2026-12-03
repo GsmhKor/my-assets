@@ -1,0 +1,19 @@
+.gold-calculator {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+
+.gold-calculator h1 { font-size: 19px; }
+
+.gold-result {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.gold-result output {
+  display: block;
+  margin-top: 4px;
+  font-size: clamp(20px, 6vw, 28px);
+  font-weight: 750;
+}

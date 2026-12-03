@@ -4,7 +4,7 @@ import { AssetEditor } from './components/AssetEditor'
 import { History } from './components/History'
 import { TotalBalance } from './components/TotalBalance'
 import { DebtBalance } from './components/DebtBalance'
-import { GoldPurchases } from './components/GoldPurchases'
+import { GoldCalculator } from './components/GoldCalculator'
 import { RateHistory } from './components/RateHistory'
 import { Icon } from './components/Icon'
 import { ThemeToggle } from './components/ThemeToggle'
@@ -312,7 +312,7 @@ export default function App() {
           <section className={`card assets-list${visibleAssets.length ? ' assets-list-filled' : ''}`}>{visibleAssets.length ? assetRows(visibleAssets) : <div className="empty"><img src={emptyAssetsCat} alt="" /><h2>从第一份资产开始</h2><p>点击右下角猫咪，填写来源和当前余额。</p><button className="text-button" onClick={() => edit()}>记录资产</button></div>}</section>
         </>}
         {tab === 'history' && <History ledger={ledger} currency={currency} today={today} currentRate={rate} onCorrect={correctHistorical} onReset={() => void resetHistorical()} busy={busy} />}
-        {tab === 'gold' && <GoldPurchases disabled={busy} />}
+        {tab === 'gold' && <GoldCalculator />}
         {tab === 'settings' && <>
           <div className="section-heading"><h1>设置</h1></div>
           <div className="settings-grid">
