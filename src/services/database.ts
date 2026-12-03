@@ -1,19 +1,12 @@
 import { openDB } from 'idb'
 import { EMPTY_LEDGER } from '../domain/ledger.ts'
 import type { Ledger } from '../domain/ledger.ts'
+import { summarizeGoldTrades } from '../domain/gold.ts'
+import type { GoldTrade } from '../domain/gold.ts'
 
 export const DB_NAME = 'my-assets-db'
 const STORE = 'state'
-const GOLD_PURCHASES = 'gold-purchases'
-
-export type GoldPurchase = {
-  id: string
-  day: string
-  unitPrice: number
-  grams: number
-  amountFen: number
-  feeFen: number
-}
+const GOLD_TRADES = 'gold-purchases'
 
 let connection: ReturnType<typeof openDB> | undefined
 function database() {
@@ -27,16 +20,24 @@ function database() {
 export async function readLedger(): Promise<Ledger> {
   return (await (await database()).get(STORE, 'ledger')) ?? structuredClone(EMPTY_LEDGER)
 }
-export async function readGoldPurchases(): Promise<GoldPurchase[]> {
-  return (await (await database()).get(STORE, GOLD_PURCHASES)) ?? []
+export async function readGoldTrades(): Promise<GoldTrade[]> {
+  return (await (await database()).get(STORE, GOLD_TRADES)) ?? []
 }
-export async function addGoldPurchase(purchase: GoldPurchase): Promise<GoldPurchase[]> {
+export async function saveGoldTrade(trade: GoldTrade, editing: boolean): Promise<GoldTrade[]> {
   const db = await database()
   const tx = db.transaction(STORE, 'readwrite')
-  const records: GoldPurchase[] = (await tx.store.get(GOLD_PURCHASES)) ?? []
-  const updated = [purchase, ...records]
-  await Promise.all([tx.store.put(updated, GOLD_PURCHASES), tx.done])
-  return updated
+  try {
+    const records: GoldTrade[] = (await tx.store.get(GOLD_TRADES)) ?? []
+    const updated = editing ? records.map(record => record.id === trade.id ? trade : record) : [trade, ...records]
+    summarizeGoldTrades(updated)
+    await tx.store.put(updated, GOLD_TRADES)
+    await tx.done
+    return updated
+  } catch (error) {
+    try { tx.abort() } catch { /* transaction may already have aborted */ }
+    await tx.done.catch(() => {})
+    throw error
+  }
 }
 export async function changeLedger(expectedRevision: number, transform: (ledger: Ledger) => Ledger): Promise<Ledger> {
   const db = await database()

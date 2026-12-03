@@ -1,27 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { goldSaleFee, summarizeGoldTrades } from '../domain/gold'
+import type { GoldSide, GoldTrade } from '../domain/gold'
 import { localDay } from '../domain/ledger'
-import { addGoldPurchase, readGoldPurchases } from '../services/database'
-import type { GoldPurchase } from '../services/database'
+import { readGoldTrades, saveGoldTrade } from '../services/database'
+import { moneyChangeClass } from './balanceChange'
 import './GoldPurchases.css'
 
 const yuan = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const weight = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 })
 const formatFen = (fen: number) => yuan.format(fen / 100)
+const signedFen = (fen: number) => `${fen > 0 ? '+' : ''}${formatFen(fen)}`
 const roundMoney = (value: number) => Math.round(value + Number.EPSILON * Math.abs(value))
 
 export function GoldPurchases({ disabled }: { disabled: boolean }) {
-  const [records, setRecords] = useState<GoldPurchase[] | null>(null)
+  const [records, setRecords] = useState<GoldTrade[] | null>(null)
+  const [side, setSide] = useState<GoldSide>('buy')
   const [mode, setMode] = useState<'grams' | 'amount'>('grams')
   const [price, setPrice] = useState('')
   const [quantity, setQuantity] = useState('')
-  const [feeRate, setFeeRate] = useState('0.4')
+  const [editing, setEditing] = useState<GoldTrade | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const form = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
     let active = true
-    void readGoldPurchases().then(value => {
+    void readGoldTrades().then(value => {
       if (active) setRecords(value)
     }).catch(() => {
       if (active) setError('无法读取买金记录，请重新打开此页。')
@@ -29,33 +34,47 @@ export function GoldPurchases({ disabled }: { disabled: boolean }) {
     return () => { active = false }
   }, [])
 
-  const totals = (records ?? []).reduce((total, record) => ({
-    grams: total.grams + record.grams,
-    costFen: total.costFen + record.amountFen + record.feeFen,
-  }), { grams: 0, costFen: 0 })
+  const totals = summarizeGoldTrades(records ?? [])
   const average = totals.grams > 0 ? totals.costFen / 100 / totals.grams : null
+  const action = side === 'buy' ? '买入' : '卖出'
+
+  function edit(record: GoldTrade) {
+    setEditing(record)
+    setSide(record.side ?? 'buy')
+    setMode('grams')
+    setPrice(String(record.unitPrice))
+    setQuantity(String(record.grams))
+    setError('')
+    form.current?.scrollIntoView({ block: 'start' })
+  }
+
+  function cancelEdit() {
+    setEditing(null)
+    setPrice('')
+    setQuantity('')
+    setError('')
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!records || disabled || saving) return
     const unitPrice = Number(price)
     const entered = Number(quantity)
-    const percent = Number(feeRate)
     const amountFen = roundMoney((mode === 'grams' ? unitPrice * entered : entered) * 100)
     const grams = mode === 'grams' ? entered : amountFen / 100 / unitPrice
-    const feeFen = roundMoney(amountFen * percent / 100)
     if (!Number.isFinite(unitPrice) || unitPrice < 0.01 || !Number.isFinite(grams) || grams < 0.000001
-      || !feeRate.trim() || percent < 0 || percent > 100 || amountFen < 1 || !Number.isSafeInteger(amountFen + feeFen)) {
-      setError('请输入有效的单价、克数或金额，以及 0～100% 的手续费率。')
+      || amountFen < 1 || !Number.isSafeInteger(amountFen)) {
+      setError('请输入有效的单价、克数或金额。')
       return
     }
     setSaving(true)
     setError('')
     try {
-      setRecords(await addGoldPurchase({ id: crypto.randomUUID(), day: localDay(), unitPrice, grams, amountFen, feeFen }))
+      setRecords(await saveGoldTrade({ id: editing?.id ?? crypto.randomUUID(), day: editing?.day ?? localDay(), side, unitPrice, grams, amountFen }, editing !== null))
+      setEditing(null)
       setQuantity('')
-    } catch {
-      setError('买金记录保存失败，请重试。')
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '交易记录保存失败，请重试。')
     } finally {
       setSaving(false)
     }
@@ -64,35 +83,43 @@ export function GoldPurchases({ disabled }: { disabled: boolean }) {
   return <div className="gold-purchases">
     <div className="section-heading"><h1>买金</h1><span className="local-badge gold-beta">Beta</span></div>
     <section className="card gold-panel" aria-labelledby="gold-average">
-      <h2 id="gold-average">含手续费平均买入价</h2>
+      <h2 id="gold-average">持仓平均买入价</h2>
       <p className="gold-average money">{average === null ? '—' : yuan.format(average)} <small>元/克</small></p>
-      <p className="small muted">累计 {weight.format(totals.grams)} 克 · 总成本 {formatFen(totals.costFen)} 元</p>
+      <p className="small muted">持仓 {weight.format(totals.grams)} 克 · 成本 {formatFen(totals.costFen)} 元</p>
+      <p className="small muted">已实现盈亏 <strong className={`money${moneyChangeClass(totals.realizedFen)}`}>{signedFen(totals.realizedFen)} 元</strong></p>
     </section>
-    <form className="card gold-panel gold-form" onSubmit={event => void save(event)}>
-      <h2>记录买入</h2>
+    <form ref={form} className="card gold-panel gold-form" onSubmit={event => void save(event)}>
+      <h2>{editing ? '修改交易' : '记录交易'}</h2>
+      <div className="currency-switch compact" role="group" aria-label="交易方向">
+        {(['buy', 'sell'] as const).map(option => <button key={option} type="button" className={side === option ? 'selected' : ''} aria-pressed={side === option} onClick={() => setSide(option)}>{option === 'buy' ? '买入' : '卖出'}</button>)}
+      </div>
       <label className="field">成交单价（元/克）
         <input type="number" inputMode="decimal" min="0.01" step="any" required value={price} onChange={event => setPrice(event.target.value)} />
       </label>
-      <div className="currency-switch compact" role="group" aria-label="买入录入方式">
+      <div className="currency-switch compact" role="group" aria-label="录入方式">
         {(['grams', 'amount'] as const).map(option => <button key={option} type="button" className={mode === option ? 'selected' : ''} aria-pressed={mode === option} onClick={() => { if (mode !== option) { setMode(option); setQuantity('') } }}>{option === 'grams' ? '按克数' : '按金额'}</button>)}
       </div>
-      <label className="field">{mode === 'grams' ? '买入克数（克）' : '买入金额（元，不含手续费）'}
+      <label className="field">{mode === 'grams' ? `${action}克数（克）` : `${action}金额（元${side === 'sell' ? '，扣费前' : ''}）`}
         <input type="number" inputMode="decimal" min={mode === 'grams' ? '0.000001' : '0.01'} step={mode === 'grams' ? 'any' : '0.01'} required value={quantity} onChange={event => setQuantity(event.target.value)} />
       </label>
-      <label className="field">手续费率（%）
-        <input type="number" inputMode="decimal" min="0" max="100" step="any" required value={feeRate} onChange={event => setFeeRate(event.target.value)} />
-      </label>
+      <p className="small muted">{side === 'sell' ? '卖出手续费固定为 0.4%。' : '买入免手续费。'}</p>
       {error && <p className="error-message" role="alert">{error}</p>}
-      <button className="primary-button" type="submit" disabled={disabled || records === null || saving}>{saving ? '正在保存…' : '保存买入'}</button>
+      <button className="primary-button" type="submit" disabled={disabled || records === null || saving}>{saving ? '正在保存…' : editing ? '保存修改' : `保存${action}`}</button>
+      {editing && <button className="text-button gold-cancel" type="button" onClick={cancelEdit} disabled={saving}>取消修改</button>}
     </form>
     <section className="card gold-panel" aria-labelledby="gold-records">
-      <h2 id="gold-records">买入记录</h2>
+      <h2 id="gold-records">买卖记录</h2>
       {records === null ? <p className="small muted">{error ? '记录暂不可用。' : '正在读取…'}</p>
-        : records.length === 0 ? <p className="small muted">暂无买入记录。</p>
-        : <ul className="gold-records">{records.map(record => <li key={record.id}>
-          <div><strong>{weight.format(record.grams)} 克</strong><small className="muted">{record.day} · {yuan.format(record.unitPrice)} 元/克</small></div>
-          <div><strong className="money">{formatFen(record.amountFen + record.feeFen)} 元</strong><small className="muted">手续费 {formatFen(record.feeFen)} 元</small></div>
-        </li>)}</ul>}
+        : records.length === 0 ? <p className="small muted">暂无交易记录。</p>
+        : <ul className="gold-records">{records.map(record => {
+          const sold = record.side === 'sell'
+          const fee = sold ? goldSaleFee(record.amountFen) : 0
+          const profit = totals.saleProfits.get(record.id)
+          return <li key={record.id}>
+            <div><strong>{sold ? '卖出' : '买入'} {weight.format(record.grams)} 克</strong><small className="muted">{record.day} · {yuan.format(record.unitPrice)} 元/克</small><button className="text-button" type="button" disabled={disabled || saving} onClick={() => edit(record)}>修改</button></div>
+            <div><strong className="money">{sold ? '到账' : '支出'} {formatFen(record.amountFen - fee)} 元</strong>{profit !== undefined && <><small className="muted">手续费 {formatFen(fee)} 元</small><small className={`money${moneyChangeClass(profit)}`}>盈亏 {signedFen(profit)} 元</small></>}</div>
+          </li>
+        })}</ul>}
     </section>
   </div>
 }
