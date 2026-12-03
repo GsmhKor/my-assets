@@ -42,6 +42,11 @@ function errorText(error: unknown) { return error instanceof Error ? error.messa
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('home')
+  const [goldDraft, setGoldDraft] = useState(() => ({
+    weight: preference('gold-calculator-weight', ''),
+    price: preference('gold-calculator-price', ''),
+    profit: preference('gold-calculator-profit', ''),
+  }))
   const [ledger, setLedger] = useState<Ledger | null>(null)
   const ledgerRef = useRef<Ledger | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -79,6 +84,10 @@ export default function App() {
     // Keep reload under the button's control, including updates from other windows.
     onNeedReload() { setActivatedUpdate(true) },
   })
+  function updateGoldDraft(field: keyof typeof goldDraft, value: string) {
+    setGoldDraft(current => ({ ...current, [field]: value }))
+    remember(`gold-calculator-${field}`, value)
+  }
   useEffect(() => {
     if (!swRegistration) return
     const check = () => {
@@ -312,7 +321,7 @@ export default function App() {
           <section className={`card assets-list${visibleAssets.length ? ' assets-list-filled' : ''}`}>{visibleAssets.length ? assetRows(visibleAssets) : <div className="empty"><img src={emptyAssetsCat} alt="" /><h2>从第一份资产开始</h2><p>点击右下角猫咪，填写来源和当前余额。</p><button className="text-button" onClick={() => edit()}>记录资产</button></div>}</section>
         </>}
         {tab === 'history' && <History ledger={ledger} currency={currency} today={today} currentRate={rate} onCorrect={correctHistorical} onReset={() => void resetHistorical()} busy={busy} />}
-        {tab === 'gold' && <GoldCalculator />}
+        {tab === 'gold' && <GoldCalculator draft={goldDraft} onChange={updateGoldDraft} />}
         {tab === 'settings' && <>
           <div className="section-heading"><h1>设置</h1></div>
           <div className="settings-grid">
