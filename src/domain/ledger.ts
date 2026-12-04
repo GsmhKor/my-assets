@@ -70,16 +70,18 @@ export function sumAssets(assets: Asset[]): Totals {
   }
   return totals
 }
-export function investmentKind(asset: Pick<Asset, 'source'>): 'capital' | 'cash' | null {
+export function investmentKind(asset: Pick<Asset, 'source'>): 'capital' | 'cash' | 'profit' | null {
   if (asset.source === '投资本金') return 'capital'
   if (asset.source === '投资现金') return 'cash'
+  if (asset.source === '盈利') return 'profit'
   return null
 }
 export function reportedAssetTotals(totals: Totals, assets: readonly Asset[]): Totals {
   const result = { ...totals }
   for (const asset of assets) {
-    // Capital is the baseline for investment returns, not a second balance.
-    if (investmentKind(asset) === 'capital') result[asset.currency] -= asset.amountMinor
+    const kind = investmentKind(asset)
+    // Legacy capital and recorded profit are inputs to investment statistics, not separate balances.
+    if (kind === 'capital' || kind === 'profit') result[asset.currency] -= asset.amountMinor
   }
   return result
 }
@@ -109,13 +111,13 @@ export function convertedTotal(totals: Totals, currency: Currency, rate: Rate | 
   return number
 }
 export function investmentSummary(assets: readonly Asset[], rate: Rate | null, currency: Currency = 'CNY'): { cash: number | null; returnPercent: number | null } {
-  const capitalAssets = assets.filter(asset => investmentKind(asset) === 'capital')
   const cashAssets = assets.filter(asset => investmentKind(asset) === 'cash')
-  const capital = capitalAssets.length ? convertedTotal(sumAssets(capitalAssets), currency, rate) : null
+  const profitAssets = assets.filter(asset => investmentKind(asset) === 'profit')
   const cash = convertedTotal(sumAssets(cashAssets), currency, rate)
-  const returnPercent = capital !== null && capital > 0 && cash !== null && cashAssets.length
-    ? (cash - capital) / capital * 100 : null
-  return { cash, returnPercent }
+  const profit = profitAssets.length ? convertedTotal(sumAssets(profitAssets), currency, rate) : null
+  if (cash === null || profit === null || !cashAssets.length) return { cash, returnPercent: null }
+  const capital = cash - profit
+  return { cash, returnPercent: capital > 0 ? profit / capital * 100 : null }
 }
 export function lentOutTotal(assets: readonly Asset[], rate: Rate | null, currency: Currency = 'CNY'): number | null {
   const lentOut = assets.filter(asset => asset.source.includes('投资') && !investmentKind(asset))
