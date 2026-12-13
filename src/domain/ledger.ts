@@ -150,19 +150,24 @@ export function recordSnapshot(ledger: Ledger, assets: Asset[], rate: Rate | nul
   const snapshot: Snapshot = { day, savedAt: now.toISOString(), assets: structuredClone(assets), totals, rate: snapshotRate ? { ...snapshotRate } : null, rateFinalized: false }
   return { ...ledger, revision: ledger.revision + 1, assets, assetActivity: resolveAssetActivity({ ...ledger, assets }, day), snapshots: [...ledger.snapshots.filter(item => item.day !== day), snapshot] }
 }
-// A check is idempotent: keep one record per local day and do not invent missed days.
-export function ensureDailySnapshot(ledger: Ledger, rate: Rate | null, now = new Date()): Ledger {
+// Undefined means no write. Null means save today's balances without a same-day quote.
+export function dailySnapshotRate(ledger: Ledger, rate: Rate | null, now: Date): Rate | null | undefined {
   const day = localDay(now)
   const latest = ledger.snapshots.at(-1)
-  if (!latest && !ledger.assets.length) return ledger
+  if (!latest && !ledger.assets.length) return undefined
   if (latest && latest.day > day) throw new Error('设备日期早于已有记录，请先校正设备日期。')
   const usable = rate && validRate(rate) && rate.date === day ? rate : null
-  if (latest?.day !== day) return recordSnapshot(ledger, ledger.assets, usable, now)
+  if (latest?.day !== day) return usable
   // Never replace a newer saved quote with a stale cache or a failed request.
   if (!usable || (latest.rate && (usable.date < latest.rate.date
-    || (usable.date === latest.rate.date && Date.parse(usable.fetchedAt) < Date.parse(latest.rate.fetchedAt))))) return ledger
-  if (latest.rate?.date === usable.date && latest.rate.cnyToJpy === usable.cnyToJpy && latest.rate.source === usable.source) return ledger
-  return recordSnapshot(ledger, ledger.assets, usable, now)
+    || (usable.date === latest.rate.date && Date.parse(usable.fetchedAt) < Date.parse(latest.rate.fetchedAt))))) return undefined
+  if (latest.rate?.date === usable.date && latest.rate.cnyToJpy === usable.cnyToJpy && latest.rate.source === usable.source) return undefined
+  return usable
+}
+// A check is idempotent: keep one record per local day and do not invent missed days.
+export function ensureDailySnapshot(ledger: Ledger, rate: Rate | null, now = new Date()): Ledger {
+  const usable = dailySnapshotRate(ledger, rate, now)
+  return usable === undefined ? ledger : recordSnapshot(ledger, ledger.assets, usable, now)
 }
 export function finalizeSnapshotRate(ledger: Ledger, day: string, rate: Rate | null, now = new Date()): Ledger {
   if (!validDay(day) || day >= localDay(now) || (rate !== null && (!validRate(rate) || rate.date !== day))) throw new Error('历史汇率必须与快照日期一致。')
@@ -230,8 +235,11 @@ export function historyBetween(snapshots: Snapshot[], from: string, to: string):
 function previousBalanceSnapshot(snapshots: Snapshot[], today: string): Snapshot | undefined {
   const yesterday = shiftDay(today, -1)
   // The home balance still compares against the last balance known yesterday.
-  return snapshots.filter(snapshot => snapshot.day <= yesterday)
-    .sort((a, b) => a.day.localeCompare(b.day)).at(-1)
+  let previous: Snapshot | undefined
+  for (const snapshot of snapshots) {
+    if (snapshot.day <= yesterday && (!previous || snapshot.day >= previous.day)) previous = snapshot
+  }
+  return previous
 }
 export function totalChangeAmount(current: number | null, snapshots: Snapshot[], currency: Currency, rate: Rate | null, today: string): number | null {
   const previous = previousBalanceSnapshot(snapshots, today)

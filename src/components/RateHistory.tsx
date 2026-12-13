@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Snapshot } from '../domain/ledger'
 import { cachedRateHistory, fetchRateHistory, recentRatePoints, snapshotRatePoints } from '../services/rateHistory'
 import type { RatePoint } from '../services/rateHistory'
@@ -31,9 +31,9 @@ export function RateHistory({ snapshots, today, fetchedAt, refreshing, disabled,
     return () => { active = false; clearTimeout(timeout); controller.abort() }
   }, [today, fetchedAt])
 
-  const onlinePoints = recentRatePoints(history, today)
+  const onlinePoints = useMemo(() => recentRatePoints(history, today), [history, today])
   const fromSnapshots = onlinePoints.length === 0
-  const points = fromSnapshots ? snapshotRatePoints(snapshots, today) : onlinePoints
+  const points = useMemo(() => fromSnapshots ? snapshotRatePoints(snapshots, today) : onlinePoints, [fromSnapshots, snapshots, today, onlinePoints])
   const latest = points.at(-1)
   const values = points.map(point => point.cny)
   const low = Math.min(...values)

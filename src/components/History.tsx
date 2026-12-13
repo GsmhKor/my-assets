@@ -1,5 +1,5 @@
 import { useId, useMemo } from 'react'
-import type { Asset, Currency, Ledger, Rate } from '../domain/ledger'
+import type { Asset, Currency, HistoryPoint, Ledger, Rate, Totals } from '../domain/ledger'
 import { convertedTotal, historyBetween, historyDisplayRate, money, reportedAssetTotals } from '../domain/ledger'
 import { HistoryList } from './HistoryList'
 import { formatMoneyChange, moneyChangeClass } from './balanceChange'
@@ -8,11 +8,7 @@ import { historyScale } from './historyScale'
 const percent = (value: number) => `${value > 0 ? '+' : ''}${new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}%`
 type ChartPoint = { x: number; y: number }
 
-export function History({ ledger, currency, today, currentRate, onCorrect, onReset, busy = false }: { ledger: Ledger; currency: Currency; today: string; currentRate?: Rate | null; onCorrect: (day: string, asset: Asset) => void; onReset: () => void; busy?: boolean }) {
-  const fillId = `${useId()}-history-fill`
-  const from = ledger.snapshots[0]?.day ?? today
-  const points = useMemo(() => historyBetween(ledger.snapshots, from, today), [ledger.snapshots, from, today])
-  const pointTotals = points.map(point => reportedAssetTotals(point.snapshot.totals, point.snapshot.assets))
+function historyChart(points: HistoryPoint[], pointTotals: Totals[], currency: Currency, today: string, currentRate?: Rate | null) {
   const amounts = points.map((point, index) => convertedTotal(pointTotals[index], currency, historyDisplayRate(point.snapshot, today, currentRate)))
   const nativeAmounts = pointTotals.map(totals => totals[currency])
   const nativeLabel = '实际资产'
@@ -81,15 +77,35 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
       return ` C ${previous.x + step} ${previous.y + step * tangents[index]} ${point.x - step} ${point.y - step * tangents[index + 1]} ${point.x} ${point.y}`
     }).join('')
   }
-  const chartSeries = series.map(item => ({ ...item, segments: segments(item.amounts) }))
-  const area = (segment: ChartPoint[]) => {
+  const area = (segment: ChartPoint[], linePath: string) => {
     const first = segment[0]
     const last = segment.at(-1)!
     const bandTop = axisBreak && first.y >= axisBreak.bottom ? axisBreak.bottom : top
     const bandBottom = axisBreak && first.y <= axisBreak.top ? axisBreak.top : bottom
     const baseline = Math.max(bandTop, Math.min(bandBottom, y(0)))
-    return `${path(segment)} L ${last.x} ${baseline} L ${first.x} ${baseline} Z`
+    return `${linePath} L ${last.x} ${baseline} L ${first.x} ${baseline} Z`
   }
+  const chartSeries = series.map(item => {
+    const paths = segments(item.amounts).map(segment => ({ segment, line: path(segment) }))
+    return {
+      id: item.id,
+      line: paths.map(item => item.line).join(' '),
+      fills: item.id === 'total' ? paths.filter(({ segment }) => segment.length > 1).map(({ segment, line }) => area(segment, line)) : [],
+      markers: paths.filter(({ segment }, index) => segment.length === 1 || index === paths.length - 1).map(({ segment }) => segment.at(-1)!),
+    }
+  })
+  return { amounts, nativeLabel, nativeShare, series, y, ticks, axisBreak, top, bottom, tickLabel, chartSeries }
+}
+
+export function History({ ledger, currency, today, currentRate, onCorrect, onReset, busy = false }: { ledger: Ledger; currency: Currency; today: string; currentRate?: Rate | null; onCorrect: (day: string, asset: Asset) => void; onReset: () => void; busy?: boolean }) {
+  const fillId = `${useId()}-history-fill`
+  const from = ledger.snapshots[0]?.day ?? today
+  const points = useMemo(() => historyBetween(ledger.snapshots, from, today), [ledger.snapshots, from, today])
+  const pointTotals = useMemo(() => points.map(point => reportedAssetTotals(point.snapshot.totals, point.snapshot.assets)), [points])
+  const { amounts, nativeLabel, nativeShare, series, y, ticks, axisBreak, top, bottom, tickLabel, chartSeries } = useMemo(
+    () => historyChart(points, pointTotals, currency, today, currentRate),
+    [points, pointTotals, currency, today, currentRate],
+  )
   return <>
     <div className="section-heading"><h1>资产日历</h1><button type="button" className="text-button history-reset" onClick={onReset} disabled={busy || points.length === 0}>重置</button></div>
     <section className="card history-chart"><h2>每日资产变化 · {currency}</h2>
@@ -111,7 +127,7 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
             </linearGradient>
           </defs>
           <g aria-hidden="true">
-            {chartSeries[0].segments.filter(segment => segment.length > 1).map((segment, index) => <path key={index} d={area(segment)} className="chart-area" fill={`url(#${fillId})`} />)}
+            {chartSeries[0].fills.map((fill, index) => <path key={index} d={fill} className="chart-area" fill={`url(#${fillId})`} />)}
           </g>
           {ticks.map(tick => <g key={tick}>
             <path d={`M56 ${y(tick)}H308`} className={tick === 0 ? 'chart-zero' : 'chart-axis'} />
@@ -123,12 +139,8 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
             <path d={`M56 ${axisBreak.top + 4}V${axisBreak.bottom - 4}`} />
           </g>}
           {chartSeries.slice().reverse().map(item => <g key={item.id}>
-            <path d={item.segments.map(path).join(' ')} className={`chart-line chart-line-${item.id}`} />
-            {item.segments.map((segment, index) => {
-              if (segment.length > 1 && index !== item.segments.length - 1) return null
-              const last = segment.at(-1)!
-              return <circle key={index} cx={last.x} cy={last.y} r={2.5} className={`chart-point chart-point-${item.id}`} />
-            })}
+            <path d={item.line} className={`chart-line chart-line-${item.id}`} />
+            {item.markers.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={2.5} className={`chart-point chart-point-${item.id}`} />)}
           </g>)}
         </svg>
         {amounts.some(amount => amount === null) && <p className="small muted chart-note">缺少汇率的日期不绘制折算总资产数据，实际余额不受影响。</p>}

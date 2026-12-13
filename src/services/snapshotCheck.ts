@@ -1,8 +1,8 @@
-import { ensureDailySnapshot, finalizeSnapshotRate, localDay } from '../domain/ledger.ts'
+import { dailySnapshotRate, ensureDailySnapshot, finalizeSnapshotRate, localDay } from '../domain/ledger.ts'
 import type { Ledger, Rate } from '../domain/ledger.ts'
 
 interface SnapshotCheckOptions {
-  read: () => Promise<Ledger>
+  read: () => Ledger | null | Promise<Ledger>
   change: (transform: (ledger: Ledger) => Ledger, revision: number) => Promise<Ledger>
   rate: () => Rate | null
   canWrite: () => boolean
@@ -21,22 +21,25 @@ export function createSnapshotCheck(options: SnapshotCheckOptions) {
     running = true
     try {
       let ledger = await options.read()
-      if (!options.canWrite()) return false
-      if (ensureDailySnapshot(ledger, options.rate(), now()) !== ledger) {
+      if (!ledger || !options.canWrite()) return false
+      if (dailySnapshotRate(ledger, options.rate(), now()) !== undefined) {
         ledger = await options.change(value => ensureDailySnapshot(value, options.rate(), now()), ledger.revision)
       }
-      const past = ledger.snapshots.filter(snapshot => snapshot.day < localDay(now()))
+      const clock = now()
+      const today = localDay(clock)
+      const latestPast = ledger.snapshots.findLast(snapshot => snapshot.day < today)
       // Retry unfinished new records even after another day has passed. For legacy
       // backups, check only the latest past record rather than repricing all history.
-      const pending = past.filter(snapshot => snapshot.rate?.source !== '手动'
-        && (snapshot.rateFinalized === false || (snapshot === past.at(-1) && snapshot.rateFinalized === undefined)))
-      if (!pending.length) return true
-      const previous = pending.findLast(snapshot => {
+      let hasPending = false
+      const previous = ledger.snapshots.findLast(snapshot => {
+        const unfinished = snapshot.rateFinalized === false || (snapshot === latestPast && snapshot.rateFinalized === undefined)
+        if (snapshot.day >= today || snapshot.rate?.source === '手动' || !unfinished) return false
+        hasPending = true
         const attemptedAt = historyAttempts.get(snapshot.day)
-        return retryHistory || attemptedAt === undefined || now().getTime() - attemptedAt >= 15 * 60_000
+        return retryHistory || attemptedAt === undefined || clock.getTime() - attemptedAt >= 15 * 60_000
       })
-      if (!previous) return false
-      historyAttempts.set(previous.day, now().getTime())
+      if (!previous) return !hasPending
+      historyAttempts.set(previous.day, clock.getTime())
       const historicalRate = await options.fetchHistoricalRate(previous.day)
       if (!options.canWrite()) return false
       await options.change(value => finalizeSnapshotRate(value, previous.day, historicalRate, now()), ledger.revision)

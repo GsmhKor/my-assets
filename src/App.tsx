@@ -4,13 +4,12 @@ import { AssetEditor } from './components/AssetEditor'
 import { History } from './components/History'
 import { TotalBalance } from './components/TotalBalance'
 import { DebtBalance } from './components/DebtBalance'
-import { GoldCalculator } from './components/GoldCalculator'
 import { RateHistory } from './components/RateHistory'
 import { Icon } from './components/Icon'
 import { ThemeToggle } from './components/ThemeToggle'
 import { themeDetails, themePreference } from './domain/theme'
 import { balanceChange, formatMoneyChange, moneyChangeClass } from './components/balanceChange'
-import { convertedTotal, correctSnapshotAmount, currencyName, investmentSummary, lentOutTotal, localDay, money, recordSnapshot, removeAsset, reportedAssetTotals, resetHistory, saveAsset, sumAssets, validRate } from './domain/ledger'
+import { convertedTotal, correctSnapshotAmount, currencyName, EMPTY_LEDGER, investmentSummary, lentOutTotal, localDay, money, recordSnapshot, removeAsset, reportedAssetTotals, resetHistory, saveAsset, sumAssets, validRate } from './domain/ledger'
 import type { Asset, Currency, Draft, Ledger, Rate } from './domain/ledger'
 import { assetSortLabels, assetSortPreference, nextAssetSort, sortAssets } from './domain/assetSort'
 import type { AssetSortOrder } from './domain/assetSort'
@@ -28,26 +27,22 @@ import emptyAssetsCat from './assets/cat-empty-bills.webp'
 import settingsPrivacyCat from './assets/cat-settings-privacy.webp'
 import './App.css'
 
-type Tab = 'home' | 'assets' | 'history' | 'gold' | 'settings'
-const tabs: { id: Tab; label: string; image?: string }[] = [
+type Tab = 'home' | 'assets' | 'history' | 'settings'
+const tabs: { id: Tab; label: string; image: string }[] = [
   { id: 'home', label: '首页', image: homeCat },
   { id: 'assets', label: '资产', image: assetsCat },
   { id: 'history', label: '历史', image: historyCat },
-  { id: 'gold', label: '买金' },
   { id: 'settings', label: '设置', image: settingsCat },
 ]
 function preference(key: string, fallback: string) { try { return localStorage.getItem(`my-assets-${key}`) ?? fallback } catch { return fallback } }
 function remember(key: string, value: string) { try { localStorage.setItem(`my-assets-${key}`, value) } catch { /* storage may be unavailable */ } }
 function errorText(error: unknown) { return error instanceof Error ? error.message : '操作失败，请重试。' }
+const assetBalanceFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('home')
-  const [goldDraft, setGoldDraft] = useState(() => ({
-    weight: preference('gold-calculator-weight', ''),
-    price: preference('gold-calculator-price', ''),
-    profit: preference('gold-calculator-profit', ''),
-  }))
   const [ledger, setLedger] = useState<Ledger | null>(null)
+  const ledgerLoaded = ledger !== null
   const ledgerRef = useRef<Ledger | null>(null)
   const [loadError, setLoadError] = useState('')
   const [currency, setCurrency] = useState<Currency>(() => preference('currency', 'JPY') === 'CNY' ? 'CNY' : 'JPY')
@@ -84,10 +79,6 @@ export default function App() {
     // Keep reload under the button's control, including updates from other windows.
     onNeedReload() { setActivatedUpdate(true) },
   })
-  function updateGoldDraft(field: keyof typeof goldDraft, value: string) {
-    setGoldDraft(current => ({ ...current, [field]: value }))
-    remember(`gold-calculator-${field}`, value)
-  }
   useEffect(() => {
     if (!swRegistration) return
     const check = () => {
@@ -170,7 +161,7 @@ export default function App() {
     try {
       const value = await readLedger()
       // A foreground read can finish after a background snapshot transaction.
-      if (!ledgerRef.current || value.revision >= ledgerRef.current.revision) { ledgerRef.current = value; setLedger(value) }
+      if (!ledgerRef.current || value.revision > ledgerRef.current.revision) { ledgerRef.current = value; setLedger(value) }
       setLoadError('')
     }
     catch { setLoadError('无法读取本地资产。请重试；已有数据不会被清空。') }
@@ -186,7 +177,7 @@ export default function App() {
     finally { mutationPending.current = false; setBusy(false) }
   }, [reload])
   const checkSnapshots = useMemo(() => createSnapshotCheck({
-    read: readLedger,
+    read: () => ledgerRef.current,
     change: mutate,
     rate: () => rateRef.current,
     canWrite: () => !!ledgerRef.current && !document.hidden && !editorRef.current && !mutationPending.current && !updatePending.current,
@@ -197,7 +188,14 @@ export default function App() {
     try { if (await checkSnapshots(retryHistory)) setSnapshotError('') }
     catch (error) { setSnapshotError(`快照检查未完成：${errorText(error)} 将自动重试。`) }
   }, [checkSnapshots])
-  useEffect(() => { if (ledger && !editor && !busy) void checkDaily() }, [ledger, rate, editor, busy, checkDaily])
+  useEffect(() => {
+    if (!ledger || editor || busy) return
+    // Give the first screen a paint before any automatic write copies the ledger.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => void checkDaily())
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [ledger, rate, editor, busy, checkDaily])
   useEffect(() => { void reload() }, [reload])
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return
@@ -222,13 +220,23 @@ export default function App() {
     finally { ratePending.current = false; setRateBusy(false) }
   }, [mutate])
   useEffect(() => {
+    if (!ledgerLoaded) return
     void refreshRate()
-    const foreground = () => { if (!document.hidden) { void reload(); void checkDaily(true); void refreshRate() } }
+    let reloading = false
+    const foreground = async () => {
+      if (document.hidden || reloading) return
+      reloading = true
+      try { await reload() }
+      finally { reloading = false }
+      if (!document.hidden) { void checkDaily(true); void refreshRate() }
+    }
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) void foreground() }
+    const online = () => { if (!document.hidden) { void checkDaily(true); void refreshRate() } }
     const clock = window.setInterval(() => { void checkDaily() }, 30000)
     const interval = window.setInterval(() => { if (!document.hidden) void refreshRate() }, 15 * 60000)
-    document.addEventListener('visibilitychange', foreground); window.addEventListener('online', foreground); window.addEventListener('pageshow', foreground)
-    return () => { clearInterval(clock); clearInterval(interval); document.removeEventListener('visibilitychange', foreground); window.removeEventListener('online', foreground); window.removeEventListener('pageshow', foreground) }
-  }, [refreshRate, reload, checkDaily])
+    document.addEventListener('visibilitychange', foreground); window.addEventListener('online', online); window.addEventListener('pageshow', onPageShow)
+    return () => { clearInterval(clock); clearInterval(interval); document.removeEventListener('visibilitychange', foreground); window.removeEventListener('online', online); window.removeEventListener('pageshow', onPageShow) }
+  }, [ledgerLoaded, refreshRate, reload, checkDaily])
   useEffect(() => { remember('currency', currency) }, [currency])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -273,18 +281,20 @@ export default function App() {
       await mutate(() => restored, revision); setMessage('备份已恢复。')
     } catch (error) { setMessage(errorText(error)) }
   }
-  const totals = reportedAssetTotals(sumAssets(ledger?.assets ?? []), ledger?.assets ?? [])
+  const assets = ledger?.assets ?? EMPTY_LEDGER.assets
+  const totals = useMemo(() => reportedAssetTotals(sumAssets(assets), assets), [assets])
   const total = convertedTotal(totals, currency, rate)
-  const investment = investmentSummary(ledger?.assets ?? [], rate)
-  const lentOut = lentOutTotal(ledger?.assets ?? [], rate)
+  const investment = useMemo(() => investmentSummary(assets, rate), [assets, rate])
+  const lentOut = useMemo(() => lentOutTotal(assets, rate), [assets, rate])
   const investmentPercent = investment.returnPercent === null ? '—' : `${investment.returnPercent > 0 ? '+' : ''}${new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(investment.returnPercent)}%`
-  const assetActivity = useMemo(() => ledger ? resolveAssetActivity(ledger, today) : {}, [ledger, today])
-  const visibleAssets = sortAssets(ledger?.assets ?? [], assetSort, assetActivity, today)
+  const visibleAssets = useMemo(() => tab === 'assets' && ledger
+    ? sortAssets(ledger.assets, assetSort, assetSort === 'default' ? resolveAssetActivity(ledger, today) : {}, today)
+    : [], [tab, ledger, assetSort, today])
   function assetRows(rows: Asset[]) {
     return rows.map(asset => {
       const previous = ledger?.snapshots.findLast(snapshot => snapshot.day < asset.updatedDay)
       const change = balanceChange(asset, previous)
-      const balance = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 }).format(asset.amountMinor / (asset.currency === 'JPY' ? 1 : 100))
+      const balance = assetBalanceFormat.format(asset.amountMinor / (asset.currency === 'JPY' ? 1 : 100))
       return <button className="asset-row" key={asset.id} disabled={busy} onClick={() => edit(asset)} aria-label={`编辑 ${asset.source}，${asset.currency} ${balance}，变化${change === null ? '暂无记录' : formatMoneyChange(change, asset.currency)}`}>
         <span className="asset-copy" title={asset.source}>{asset.source}</span>
         <span className="asset-money money"><span className="asset-currency">{asset.currency}</span><span className="asset-amount">{balance}</span></span>
@@ -298,7 +308,7 @@ export default function App() {
       <header className="app-header">
         <div className="brand"><img src={`${import.meta.env.BASE_URL}pwa-192x192-v1.8.0.png`} alt="" /><div className="brand-title"><strong>资金账本</strong><small className="brand-version">{__APP_VERSION__}</small></div></div>
         <div className="header-actions">
-          {tab !== 'settings' && tab !== 'gold' && <button type="button" className="local-badge currency-toggle" aria-label={`当前币种：${currencyName(currency)}，点击切换为${currencyName(currency === 'JPY' ? 'CNY' : 'JPY')}`} title="切换登记与统计币种" onClick={() => setCurrency(value => value === 'JPY' ? 'CNY' : 'JPY')}>{currencyName(currency)}</button>}
+          {tab !== 'settings' && <button type="button" className="local-badge currency-toggle" aria-label={`当前币种：${currencyName(currency)}，点击切换为${currencyName(currency === 'JPY' ? 'CNY' : 'JPY')}`} title="切换登记与统计币种" onClick={() => setCurrency(value => value === 'JPY' ? 'CNY' : 'JPY')}>{currencyName(currency)}</button>}
         </div>
       </header>
       {snapshotError && <p className="notice small" role="status">{snapshotError}</p>}
@@ -321,7 +331,6 @@ export default function App() {
           <section className={`card assets-list${visibleAssets.length ? ' assets-list-filled' : ''}`}>{visibleAssets.length ? assetRows(visibleAssets) : <div className="empty"><img src={emptyAssetsCat} alt="" /><h2>从第一份资产开始</h2><p>点击右下角猫咪，填写来源和当前余额。</p><button className="text-button" onClick={() => edit()}>记录资产</button></div>}</section>
         </>}
         {tab === 'history' && <History ledger={ledger} currency={currency} today={today} currentRate={rate} onCorrect={correctHistorical} onReset={() => void resetHistorical()} busy={busy} />}
-        {tab === 'gold' && <GoldCalculator draft={goldDraft} onChange={updateGoldDraft} />}
         {tab === 'settings' && <>
           <div className="section-heading"><h1>设置</h1></div>
           <div className="settings-grid">
@@ -334,8 +343,8 @@ export default function App() {
         </>}
       </>}
     </main>
-    {ledger && !loadError && tab !== 'settings' && tab !== 'gold' && <button className="floating-add" onClick={() => edit()} disabled={busy} aria-label="记录资产" title="记录资产" />}
-    <nav className="tab-bar" aria-label="主导航">{tabs.map(item => <button key={item.id} className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}>{item.image ? <img src={item.image} alt="" /> : <Icon name="gold" size={28} />}<span>{item.label}</span></button>)}</nav>
+    {ledger && !loadError && tab !== 'settings' && <button className="floating-add" onClick={() => edit()} disabled={busy} aria-label="记录资产" title="记录资产" />}
+    <nav className="tab-bar" aria-label="主导航">{tabs.map(item => <button key={item.id} className={tab === item.id ? 'active' : ''} aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)}><img src={item.image} alt="" /><span>{item.label}</span></button>)}</nav>
     {editor && <AssetEditor asset={editor.asset} history={editor.history} currency={currency} rate={rate} previous={editor.asset && !editor.history ? ledger?.snapshots.findLast(snapshot => snapshot.day < editor.asset!.updatedDay) : undefined} onClose={() => setEditor(null)} onSave={save} onDelete={remove} />}
     {message && <div className="toast" role="status">{message}</div>}
   </div>
