@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Asset, Currency, Draft, Rate, Snapshot } from '../domain/ledger'
 import { amountInput, convertedTotal, currencyName, localDay, money } from '../domain/ledger'
-import { balanceChange, formatMoneyChange, moneyChangeClass } from './balanceChange'
+import { balanceChange, formatMoneyChange, formatPercent, moneyChangeClass } from './balanceChange'
 import { Icon } from './Icon'
 
 interface Props {
@@ -18,14 +18,16 @@ export function AssetEditor({ asset, history, currency: initialCurrency, rate = 
   const dialog = useRef<HTMLDialogElement>(null)
   const [source, setSource] = useState(asset?.source ?? '')
   const [currency, setCurrency] = useState<Currency>(asset?.currency ?? initialCurrency)
-  const [amount, setAmount] = useState(asset ? amountInput(asset) : '')
+  const originalAmount = asset ? amountInput(asset, 'exact') : ''
+  const [amount, setAmount] = useState(originalAmount)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const dirty = source !== (asset?.source ?? '') || amount !== (asset ? amountInput(asset) : '') || currency !== (asset?.currency ?? initialCurrency)
+  const dirty = source !== (asset?.source ?? '') || amount !== originalAmount || currency !== (asset?.currency ?? initialCurrency)
+  const preservingCents = currency === asset?.currency && amount === originalAmount && amount.includes('.')
   const change = asset && !history ? balanceChange(asset, previous) : null
   const previousAmount = asset && change !== null ? asset.amountMinor - change : null
   const changePercent = change !== null && previousAmount !== null && previousAmount !== 0 ? change / Math.abs(previousAmount) * 100 : null
-  const percentLabel = changePercent === null ? '—' : `${changePercent > 0 ? '+' : ''}${new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(changePercent)}%`
+  const percentLabel = formatPercent(changePercent)
   const converted = asset && asset.currency !== initialCurrency ? convertedTotal({ JPY: 0, CNY: 0, [asset.currency]: asset.amountMinor }, initialCurrency, rate) : null
   useEffect(() => {
     dialog.current?.showModal()
@@ -59,8 +61,8 @@ export function AssetEditor({ asset, history, currency: initialCurrency, rate = 
           <div className="currency-switch compact" role="group" aria-label="本笔资产币种">
             {(['JPY', 'CNY'] as const).map(value => <button key={value} type="button" disabled={Boolean(history)} aria-pressed={currency === value} className={currency === value ? 'selected' : ''} onClick={() => setCurrency(value)}>{currencyName(value)} <small>{value}</small></button>)}
           </div>
-          <label className="field amount-input">{history ? `${history.day} 的余额` : '当前余额'} · {currencyName(currency)}<input className={amount.trim().startsWith('-') ? 'negative' : undefined} autoFocus={Boolean(history)} required inputMode="numeric" pattern="-?[0-9]+" placeholder="0" value={amount} onChange={event => setAmount(event.target.value)} aria-describedby="amount-help" /></label>
-          <div className="amount-tools"><button className="text-button" type="button" onClick={() => setAmount(value => value.startsWith('-') ? value.slice(1) : `-${value}`)}>切换正负 ±</button><small id="amount-help">整数{currencyName(currency)}，负数表示负债</small></div>
+          <label className="field amount-input">{history ? `${history.day} 的余额` : '当前余额'} · {currencyName(currency)}<input className={amount.trim().startsWith('-') ? 'negative' : undefined} autoFocus={Boolean(history)} required inputMode="numeric" pattern={preservingCents ? undefined : '-?[0-9]+'} placeholder="0" value={amount} onChange={event => setAmount(event.target.value)} aria-describedby="amount-help" /></label>
+          <div className="amount-tools"><button className="text-button" type="button" onClick={() => setAmount(value => value.startsWith('-') ? value.slice(1) : `-${value}`)}>切换正负 ±</button><small id="amount-help">{preservingCents ? '保留原金额，修改请填整数' : `整数${currencyName(currency)}，负数表示负债`}</small></div>
           {asset && !history && <div className="asset-context small muted">
             <p>上次更新：<time dateTime={asset.updatedDay}>{asset.updatedDay}</time></p>
             {previous && <p>较 {previous.day}：{change === null ? '暂无可比记录' : <span className={`money${moneyChangeClass(change)}`}>{formatMoneyChange(change, asset.currency)}（{percentLabel}）</span>}</p>}

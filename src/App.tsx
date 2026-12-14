@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { AssetEditor } from './components/AssetEditor'
 import { History } from './components/History'
@@ -8,8 +8,8 @@ import { RateHistory } from './components/RateHistory'
 import { Icon } from './components/Icon'
 import { ThemeToggle } from './components/ThemeToggle'
 import { themeDetails, themePreference } from './domain/theme'
-import { balanceChange, formatMoneyChange, moneyChangeClass } from './components/balanceChange'
-import { convertedTotal, correctSnapshotAmount, currencyName, EMPTY_LEDGER, investmentSummary, lentOutTotal, localDay, money, recordSnapshot, removeAsset, reportedAssetTotals, resetHistory, saveAsset, sumAssets, validRate } from './domain/ledger'
+import { balanceChange, formatMoneyChange, formatPercent, moneyChangeClass } from './components/balanceChange'
+import { convertedTotal, correctSnapshotAmount, currencyName, dailySnapshotRate, EMPTY_LEDGER, ensureDailySnapshot, investmentSummary, lentOutTotal, localDay, money, newerRate, removeAsset, reportedAssetTotals, resetHistory, saveAsset, sumAssets, validRate } from './domain/ledger'
 import type { Asset, Currency, Draft, Ledger, Rate } from './domain/ledger'
 import { assetSortLabels, assetSortPreference, nextAssetSort, sortAssets } from './domain/assetSort'
 import type { AssetSortOrder } from './domain/assetSort'
@@ -17,7 +17,7 @@ import { resolveAssetActivity } from './domain/assetActivity'
 import { changeLedger, readLedger } from './services/database'
 import { cachedRate, cacheRate, fetchHistoricalRate, refreshCurrentRate } from './services/rates'
 import { createSnapshotCheck } from './services/snapshotCheck'
-import { downloadBackup, parseBackup } from './services/backup'
+import { downloadBackup, readBackup } from './services/backup'
 import { activateAppUpdate, checkForAppUpdate } from './services/appUpdate'
 import homeCat from './assets/cat-tab-home.png'
 import assetsCat from './assets/cat-tab-bills.png'
@@ -47,13 +47,16 @@ export default function App() {
   const [loadError, setLoadError] = useState('')
   const [currency, setCurrency] = useState<Currency>(() => preference('currency', 'JPY') === 'CNY' ? 'CNY' : 'JPY')
   const [theme, setTheme] = useState(() => themePreference(preference('theme', 'custom')))
-  const [rate, setRate] = useState<Rate | null>(cachedRate)
+  const [today, setToday] = useState(localDay)
+  const [liveRate, setLiveRate] = useState<Rate | null>(cachedRate)
+  const latest = ledger?.snapshots.at(-1)
+  const savedRate = latest?.day === today ? latest.rate : null
+  const rate = useMemo(() => newerRate(savedRate, liveRate, today), [savedRate, liveRate, today])
   const rateRef = useRef(rate)
   rateRef.current = rate
   const [rateBusy, setRateBusy] = useState(false)
   const ratePending = useRef(false)
   const [rateError, setRateError] = useState('')
-  const [today, setToday] = useState(localDay)
   const [editor, setEditor] = useState<{ asset?: Asset; revision: number; history?: { day: string; affectsCurrent: boolean } } | null>(null)
   const editorRef = useRef(editor)
   editorRef.current = editor
@@ -61,7 +64,7 @@ export default function App() {
   const [saving, setBusy] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
-  const [pullDistance, setPullDistance] = useState(0)
+  const [pullState, setPullState] = useState<'idle' | 'pulling' | 'ready'>('idle')
   const [pullChecking, setPullChecking] = useState(false)
   const checkUpdatePending = useRef(false)
   const updatePending = useRef(false)
@@ -81,10 +84,13 @@ export default function App() {
   })
   useEffect(() => {
     if (!swRegistration) return
+    let lastCheck = 0
     const check = () => {
       if (document.hidden) return
-      if (swRegistration.waiting) setNeedRefresh(true)
-      void swRegistration.update().catch(() => {})
+      if (swRegistration.waiting) { setNeedRefresh(true); return }
+      if (swRegistration.installing || checkUpdatePending.current || Date.now() - lastCheck < 60_000) return
+      lastCheck = Date.now()
+      void swRegistration.update().catch(() => { lastCheck = 0 })
     }
     check()
     document.addEventListener('visibilitychange', check)
@@ -110,25 +116,26 @@ export default function App() {
     const surface = document.querySelector<HTMLDivElement>('.app-shell')
     if (!surface) return
     let start: { x: number; y: number } | null = null
-    let distance = 0
-    const reset = () => { start = null; distance = 0; setPullDistance(0) }
+    let ready = false
+    const reset = () => { start = null; ready = false; setPullState('idle') }
     const onStart = (event: TouchEvent) => {
       if (event.touches.length !== 1 || window.scrollY > 0 || editor || checkingUpdate || updating || saving) return
       const target = event.target
-      if (target instanceof Element && target.closest('button,input,select,textarea,dialog,[contenteditable="true"]')) return
+      if (target instanceof Element && target.closest('button,input,select,textarea,dialog,[role="slider"],[contenteditable="true"]')) return
       start = { x: event.touches[0].clientX, y: event.touches[0].clientY }
     }
     const onMove = (event: TouchEvent) => {
-      if (!start || event.touches.length !== 1) return
+      if (!start) return
+      if (event.touches.length !== 1) { reset(); return }
       const deltaX = event.touches[0].clientX - start.x
       const deltaY = event.touches[0].clientY - start.y
       if (deltaY <= 0 || Math.abs(deltaX) > deltaY || window.scrollY > 0) { reset(); return }
       if (event.cancelable) event.preventDefault()
-      distance = Math.min(80, Math.round(deltaY * .55))
-      setPullDistance(distance)
+      ready = Math.round(deltaY * .55) >= 64
+      setPullState(ready ? 'ready' : 'pulling')
     }
     const onEnd = () => {
-      const shouldCheck = distance >= 64
+      const shouldCheck = ready
       reset()
       if (shouldCheck) {
         setPullChecking(true)
@@ -144,6 +151,7 @@ export default function App() {
       surface.removeEventListener('touchmove', onMove)
       surface.removeEventListener('touchend', onEnd)
       surface.removeEventListener('touchcancel', reset)
+      if (start) reset()
     }
   }, [editor, checkingUpdate, updating, saving, needRefresh, activatedUpdate, swRegistration])
   async function updateApp() {
@@ -171,7 +179,11 @@ export default function App() {
     mutationPending.current = true; setBusy(true)
     try {
       const value = await changeLedger(revision, transform)
-      ledgerRef.current = value; setLedger(value); setToday(localDay()); channel.current?.postMessage('changed')
+      if (value.revision === revision) return value
+      ledgerRef.current = value
+      setLedger(value)
+      setToday(localDay())
+      channel.current?.postMessage({ revision: value.revision })
       return value
     } catch (error) { await reload(); throw error }
     finally { mutationPending.current = false; setBusy(false) }
@@ -196,11 +208,15 @@ export default function App() {
     })
     return () => cancelAnimationFrame(frame)
   }, [ledger, rate, editor, busy, checkDaily])
-  useEffect(() => { void reload() }, [reload])
+  useLayoutEffect(() => { void reload() }, [reload])
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return
     const instance = new BroadcastChannel('my-assets-changes'); channel.current = instance
-    instance.onmessage = () => { void reload() }
+    instance.onmessage = event => {
+      const revision = event.data?.revision
+      if (ledgerRef.current && Number.isSafeInteger(revision) && revision <= ledgerRef.current.revision) return
+      void reload()
+    }
     return () => { instance.close(); channel.current = null }
   }, [reload])
   const refreshRate = useCallback(async (syncToday = false) => {
@@ -208,11 +224,21 @@ export default function App() {
     ratePending.current = true; setRateBusy(true)
     try {
       const result = await refreshCurrentRate({
-        apply: next => { cacheRate(next); rateRef.current = next; setRate(next); setRateError(''); setToday(localDay()) },
+        apply: next => {
+          const day = localDay()
+          const selected = newerRate(rateRef.current, next, day)
+          if (selected) cacheRate(selected)
+          rateRef.current = selected
+          setLiveRate(selected)
+          setRateError('')
+          setToday(day)
+        },
         syncSnapshot: syncToday && ledgerRef.current?.snapshots.length ? async next => {
           // The automatic check retries after editing or another write finishes.
           if (editorRef.current || mutationPending.current || updatePending.current) return
-          await mutate(value => recordSnapshot(value, value.assets, next))
+          const current = ledgerRef.current
+          if (!current || dailySnapshotRate(current, next, new Date()) === undefined) return
+          await mutate(value => ensureDailySnapshot(value, next), current.revision)
         } : undefined,
       })
       if ('snapshotError' in result) setRateError(`汇率已更新，今日快照暂未同步：${errorText(result.snapshotError)} 将自动重试。`)
@@ -238,7 +264,7 @@ export default function App() {
     return () => { clearInterval(clock); clearInterval(interval); document.removeEventListener('visibilitychange', foreground); window.removeEventListener('online', online); window.removeEventListener('pageshow', onPageShow) }
   }, [ledgerLoaded, refreshRate, reload, checkDaily])
   useEffect(() => { remember('currency', currency) }, [currency])
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
     document.documentElement.style.colorScheme = themeDetails[theme].colorScheme
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach(meta => { meta.content = themeDetails[theme].browserColor })
@@ -246,11 +272,10 @@ export default function App() {
   }, [theme])
   useEffect(() => { if (!message) return; const timer = setTimeout(() => setMessage(''), 6500); return () => clearTimeout(timer) }, [message])
   function edit(asset?: Asset) { if (ledger && !busy) setEditor({ asset, revision: ledger.revision }) }
-  function correctHistorical(day: string, asset: Asset) {
+  const correctHistorical = useCallback((day: string, asset: Asset) => {
     if (!ledger || busy) return
-    const next = ledger.snapshots.find(snapshot => snapshot.day > day)
-    setEditor({ asset, revision: ledger.revision, history: { day, affectsCurrent: !next } })
-  }
+    setEditor({ asset, revision: ledger.revision, history: { day, affectsCurrent: ledger.snapshots.at(-1)?.day === day } })
+  }, [ledger, busy])
   async function save(draft: Draft) {
     if (editor?.history && editor.asset) {
       const { day } = editor.history
@@ -275,18 +300,22 @@ export default function App() {
   async function restore(file: File) {
     const revision = ledgerRef.current?.revision
     try {
-      if (file.size > 20_000_000) throw new Error('请选择小于 20 MB 的备份。')
-      const restored = parseBackup(await file.text())
+      const restored = await readBackup(file)
       if (!window.confirm(`备份包含 ${restored.assets.length} 项资产、${restored.snapshots.length} 天快照。恢复将覆盖本应用当前的全部资产与历史，是否继续？`)) return
       await mutate(() => restored, revision); setMessage('备份已恢复。')
     } catch (error) { setMessage(errorText(error)) }
+  }
+  function exportLedger() {
+    if (!ledger || busy) return
+    try { downloadBackup(ledger) }
+    catch (error) { setMessage(errorText(error)) }
   }
   const assets = ledger?.assets ?? EMPTY_LEDGER.assets
   const totals = useMemo(() => reportedAssetTotals(sumAssets(assets), assets), [assets])
   const total = convertedTotal(totals, currency, rate)
   const investment = useMemo(() => investmentSummary(assets, rate), [assets, rate])
   const lentOut = useMemo(() => lentOutTotal(assets, rate), [assets, rate])
-  const investmentPercent = investment.returnPercent === null ? '—' : `${investment.returnPercent > 0 ? '+' : ''}${new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(investment.returnPercent)}%`
+  const investmentPercent = formatPercent(investment.returnPercent)
   const visibleAssets = useMemo(() => tab === 'assets' && ledger
     ? sortAssets(ledger.assets, assetSort, assetSort === 'default' ? resolveAssetActivity(ledger, today) : {}, today)
     : [], [tab, ledger, assetSort, today])
@@ -303,7 +332,7 @@ export default function App() {
     })
   }
   return <div className="app-shell">
-    {(pullDistance > 0 || pullChecking) && <div className={`pull-update${pullDistance >= 64 ? ' pull-update-ready' : ''}`} role="status" aria-live="polite">{pullChecking ? '正在检查更新…' : pullDistance >= 64 ? '松开检查更新' : '下拉检查更新'}</div>}
+    {(pullState !== 'idle' || pullChecking) && <div className={`pull-update${pullState === 'ready' ? ' pull-update-ready' : ''}`} role="status" aria-live="polite">{pullChecking ? '正在检查更新…' : pullState === 'ready' ? '松开检查更新' : '下拉检查更新'}</div>}
     <main className="page">
       <header className="app-header">
         <div className="brand"><img src={`${import.meta.env.BASE_URL}pwa-192x192-v1.8.0.png`} alt="" /><div className="brand-title"><strong>资金账本</strong><small className="brand-version">{__APP_VERSION__}</small></div></div>
@@ -335,7 +364,7 @@ export default function App() {
           <div className="section-heading"><h1>设置</h1></div>
           <div className="settings-grid">
             <button type="button" className="card settings-action" disabled={busy} onClick={() => importInput.current?.click()}><Icon name="upload" size={24} /><span>导入</span></button>
-            <button type="button" className="card settings-action" onClick={() => downloadBackup(ledger)} disabled={busy}><Icon name="download" size={24} /><span>导出</span></button>
+            <button type="button" className="card settings-action" onClick={exportLedger} disabled={busy}><Icon name="download" size={24} /><span>导出</span></button>
             <ThemeToggle theme={theme} onChange={setTheme} />
             <button type="button" className="card settings-action settings-update" disabled={checkingUpdate || updating} aria-label={checkingUpdate ? '正在检查更新' : '查看更新'} aria-busy={checkingUpdate} onClick={() => void checkAppUpdate()}><img src={settingsPrivacyCat} alt="" /><span>{checkingUpdate ? '检查中' : '更新'}</span></button>
           </div>

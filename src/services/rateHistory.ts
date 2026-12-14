@@ -6,6 +6,7 @@ export interface RatePoint { day: string; cny: number }
 interface HistoryCache { fetchedAt: string; through: string; points: RatePoint[] }
 const CACHE_KEY = 'my-assets-rate-history'
 const HISTORY_DAYS = 90
+export const RATE_HISTORY_TTL = 15 * 60_000
 
 export function recentRatePoints(points: readonly RatePoint[], today: string): RatePoint[] {
   const start = shiftDay(today, 1 - HISTORY_DAYS)
@@ -44,12 +45,16 @@ export function cachedRateHistory(today: string): RatePoint[] {
   return recentRatePoints(readCache()?.points ?? [], today)
 }
 
-export async function fetchRateHistory(signal: AbortSignal, now = new Date()): Promise<RatePoint[]> {
+export async function fetchRateHistory(signal: AbortSignal, now = new Date(), force = false): Promise<RatePoint[]> {
   const today = localDay(now)
-  const cached = readCache()
-  const age = cached ? now.getTime() - Date.parse(cached.fetchedAt) : Infinity
-  const points = recentRatePoints(cached?.points ?? [], today)
-  if (cached?.through === today && age >= 0 && age < 15 * 60_000 && points.length) return points
+  const cached = force ? null : readCache()
+  if (cached?.through === today) {
+    const age = now.getTime() - Date.parse(cached.fetchedAt)
+    if (age >= 0 && age < RATE_HISTORY_TTL) {
+      const points = recentRatePoints(cached.points, today)
+      if (points.length) return points
+    }
+  }
   const response = await fetch(`https://api.frankfurter.dev/v2/rates?base=CNY&quotes=JPY&from=${shiftDay(today, 1 - HISTORY_DAYS)}&to=${today}`, {
     signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
   })

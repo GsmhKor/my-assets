@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import type { Asset, Currency, HistoryPoint, Rate, Snapshot } from '../domain/ledger'
 import { convertedTotal, currencyName, historyDisplayRate, money, reportedAssetTotals } from '../domain/ledger'
 import { Icon } from './Icon'
@@ -6,6 +6,7 @@ import { balanceChange, formatMoneyChange, moneyChangeClass } from './balanceCha
 
 type HistoryListProps = {
   points: HistoryPoint[]
+  preceding?: Snapshot
   currency: Currency
   today: string
   currentRate?: Rate | null
@@ -13,37 +14,28 @@ type HistoryListProps = {
   busy: boolean
 }
 
-export function HistoryList({ points, currency, today, currentRate, onCorrect, busy }: HistoryListProps) {
+export const HistoryList = memo(function HistoryList({ points, preceding, currency, today, currentRate, onCorrect, busy }: HistoryListProps) {
   const [showAll, setShowAll] = useState(false)
-  const [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set())
-  const visiblePoints = (showAll ? points.slice() : points.slice(-3)).reverse()
-  function toggleDay(day: string, open: boolean) {
-    setExpandedDays(previous => {
-      if (previous.has(day) === open) return previous
-      const next = new Set(previous)
-      if (open) next.add(day)
-      else next.delete(day)
-      return next
-    })
-  }
-  function toggleAll() {
-    if (showAll) {
-      const recent = new Set(points.slice(-3).map(point => point.day))
-      setExpandedDays(previous => new Set([...previous].filter(day => recent.has(day))))
-    }
-    setShowAll(value => !value)
-  }
+  const visiblePoints = useMemo(() => (showAll ? points.slice() : points.slice(-3)).reverse(), [points, showAll])
   return <>
     <div id="history-days" className="history-list">{visiblePoints.map((point, index) =>
-      <HistoryDay key={point.day} point={point} previous={points[points.length - index - 2]?.snapshot} currency={currency} today={today} currentRate={currentRate} onCorrect={onCorrect} busy={busy} open={expandedDays.has(point.day)} onToggle={open => toggleDay(point.day, open)} />
+      <ExpandableDay key={point.day} point={point} previous={points[points.length - index - 2]?.snapshot ?? preceding} currency={currency} today={today} currentRate={point.day === today ? currentRate : undefined} onCorrect={onCorrect} busy={busy} />
     )}</div>
-    {points.length > 3 && <button type="button" className="secondary-button" aria-expanded={showAll} aria-controls="history-days" onClick={toggleAll}>{showAll ? '收起历史' : '展开全部历史'}{!showAll && ' (' + points.length + '天)'}</button>}
+    {points.length > 3 && <button type="button" className="secondary-button" aria-expanded={showAll} aria-controls="history-days" onClick={() => setShowAll(value => !value)}>{showAll ? '收起历史' : '展开全部历史'}{!showAll && ' (' + points.length + '天)'}</button>}
   </>
-}
+})
 
-export function HistoryDay({ point, previous, currency, today, currentRate, onCorrect, busy, open, onToggle }: Omit<HistoryListProps, 'points'> & {
+type DayProps = Omit<HistoryListProps, 'points' | 'preceding'> & {
   point: HistoryPoint
   previous?: Snapshot
+}
+
+const ExpandableDay = memo(function ExpandableDay(props: DayProps) {
+  const [open, setOpen] = useState(false)
+  return <HistoryDay {...props} open={open} onToggle={setOpen} />
+})
+
+export function HistoryDay({ point, previous, currency, today, currentRate, onCorrect, busy, open, onToggle }: DayProps & {
   open: boolean
   onToggle: (open: boolean) => void
 }) {

@@ -57,8 +57,15 @@ export function parseAmount(input: string, currency: Currency): number {
   if (units > BigInt(MAX_AMOUNT_MINOR)) throw new Error('金额过大，请检查输入。')
   return Number(value.startsWith('-') ? -units : units)
 }
-export function amountInput(asset: Asset) {
-  return asset.currency === 'JPY' ? String(asset.amountMinor) : (asset.amountMinor / 100).toFixed(0)
+export function amountInput(asset: Asset, precision: 'whole' | 'exact' = 'whole') {
+  if (asset.currency === 'JPY') return String(asset.amountMinor)
+  const digits = precision === 'exact' && asset.amountMinor % 100 !== 0 ? 2 : 0
+  return (asset.amountMinor / 100).toFixed(digits)
+}
+function editedAmount(input: string, currency: Currency, original?: Asset): number {
+  // Older balances may include cents. Only an unchanged amount can carry them forward.
+  if (original?.currency === currency && input === amountInput(original, 'exact')) return original.amountMinor
+  return parseAmount(input, currency)
 }
 export function sumAssets(assets: Asset[]): Totals {
   const totals = { JPY: 0, CNY: 0 }
@@ -91,6 +98,13 @@ export function validRate(value: unknown): value is Rate {
   return Number.isFinite(rate.cnyToJpy) && rate.cnyToJpy >= 0.01 && rate.cnyToJpy <= 1000 && validDay(rate.date)
     && typeof rate.fetchedAt === 'string' && Number.isFinite(Date.parse(rate.fetchedAt))
     && (rate.source === 'Frankfurter' || rate.source === '手动')
+}
+export function newerRate(current: Rate | null, candidate: Rate | null, today: string): Rate | null {
+  const saved = validRate(current) && current.date <= today ? current : null
+  if (!validRate(candidate) || candidate.date > today) return saved
+  if (!saved || candidate.date > saved.date) return candidate
+  if (candidate.date < saved.date) return saved
+  return Date.parse(candidate.fetchedAt) >= Date.parse(saved.fetchedAt) ? candidate : saved
 }
 function roundedDivide(numerator: bigint, denominator: bigint): bigint {
   const sign = numerator < 0n ? -1n : 1n
@@ -134,11 +148,25 @@ export function creditCardDebtSummary(assets: readonly Asset[], snapshots: Snaps
   const previousTotal = previous ? creditCardDebtTotal(previous.assets, rate) : null
   return { total, change: total === null || previousTotal === null ? null : total - previousTotal }
 }
+const moneyFormats = new Map<string, Intl.NumberFormat>()
 export function money(minor: number | null, currency: Currency, fractionDigits = 0): string {
   if (minor === null) return '待汇率'
-  return new Intl.NumberFormat('zh-CN', { style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits }).format(minor / (currency === 'JPY' ? 1 : 100))
+  const key = `${currency}:${fractionDigits}`
+  let format = moneyFormats.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat('zh-CN', { style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })
+    moneyFormats.set(key, format)
+  }
+  return format.format(minor / (currency === 'JPY' ? 1 : 100))
 }
 export function normalizeSource(value: string) { return value.normalize('NFKC').trim().toLocaleLowerCase() }
+export function validAssetSource(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 60 || value !== value.trim()) return false
+  for (let index = 0; index < value.length; index++) {
+    if (value.charCodeAt(index) < 32) return false
+  }
+  return true
+}
 export function recordSnapshot(ledger: Ledger, assets: Asset[], rate: Rate | null, now = new Date()): Ledger {
   const day = localDay(now)
   if (ledger.snapshots.some(snapshot => snapshot.day > day)) throw new Error('设备日期早于已有记录，请先校正设备日期。')
@@ -150,17 +178,21 @@ export function recordSnapshot(ledger: Ledger, assets: Asset[], rate: Rate | nul
   const snapshot: Snapshot = { day, savedAt: now.toISOString(), assets: structuredClone(assets), totals, rate: snapshotRate ? { ...snapshotRate } : null, rateFinalized: false }
   return { ...ledger, revision: ledger.revision + 1, assets, assetActivity: resolveAssetActivity({ ...ledger, assets }, day), snapshots: [...ledger.snapshots.filter(item => item.day !== day), snapshot] }
 }
+// A cached quote may be used on the home screen, but snapshots require that day's quote.
+function sameDayRate(ledger: Ledger, rate: Rate | null, day: string): Rate | null {
+  const latest = ledger.snapshots.at(-1)
+  const selected = newerRate(latest?.day === day ? latest.rate : null, rate, day)
+  return selected?.date === day ? selected : null
+}
 // Undefined means no write. Null means save today's balances without a same-day quote.
 export function dailySnapshotRate(ledger: Ledger, rate: Rate | null, now: Date): Rate | null | undefined {
   const day = localDay(now)
   const latest = ledger.snapshots.at(-1)
   if (!latest && !ledger.assets.length) return undefined
   if (latest && latest.day > day) throw new Error('设备日期早于已有记录，请先校正设备日期。')
-  const usable = rate && validRate(rate) && rate.date === day ? rate : null
+  const usable = sameDayRate(ledger, rate, day)
   if (latest?.day !== day) return usable
-  // Never replace a newer saved quote with a stale cache or a failed request.
-  if (!usable || (latest.rate && (usable.date < latest.rate.date
-    || (usable.date === latest.rate.date && Date.parse(usable.fetchedAt) < Date.parse(latest.rate.fetchedAt))))) return undefined
+  if (!usable) return undefined
   if (latest.rate?.date === usable.date && latest.rate.cnyToJpy === usable.cnyToJpy && latest.rate.source === usable.source) return undefined
   return usable
 }
@@ -186,17 +218,20 @@ export function resetHistory(ledger: Ledger, rate: Rate | null, now = new Date()
 }
 export function saveAsset(ledger: Ledger, draft: Draft, rate: Rate | null, now = new Date(), newId: string = crypto.randomUUID()): Ledger {
   const source = draft.source.trim()
-  if (!source || source.length > 60 || /[\u0000-\u001f]/.test(source)) throw new Error('请输入 1～60 字的资产来源。')
+  if (!validAssetSource(source)) throw new Error('请输入 1～60 字的资产来源。')
   if (draft.currency !== 'JPY' && draft.currency !== 'CNY') throw new Error('只支持日元和人民币。')
-  if (draft.id && !ledger.assets.some(asset => asset.id === draft.id)) throw new Error('这条资产已被删除，请刷新后重试。')
-  if (ledger.assets.some(asset => asset.id !== draft.id && asset.currency === draft.currency && normalizeSource(asset.source) === normalizeSource(source))) throw new Error('这个币种下已有同名来源，请点击原记录更新余额。')
-  const asset: Asset = { id: draft.id ?? newId, source, currency: draft.currency, amountMinor: parseAmount(draft.amount, draft.currency), updatedDay: localDay(now), updatedAt: now.toISOString() }
+  const original = draft.id ? ledger.assets.find(asset => asset.id === draft.id) : undefined
+  if (draft.id && !original) throw new Error('这条资产已被删除，请刷新后重试。')
+  const normalized = normalizeSource(source)
+  if (ledger.assets.some(asset => asset.id !== draft.id && asset.currency === draft.currency && normalizeSource(asset.source) === normalized)) throw new Error('这个币种下已有同名来源，请点击原记录更新余额。')
+  const day = localDay(now)
+  const asset: Asset = { id: draft.id ?? newId, source, currency: draft.currency, amountMinor: editedAmount(draft.amount, draft.currency, original), updatedDay: day, updatedAt: now.toISOString() }
   const assets = draft.id ? ledger.assets.map(item => item.id === draft.id ? asset : item) : [...ledger.assets, asset]
-  return recordSnapshot({ ...ledger, assetActivity: recordAssetActivity(ledger, asset, localDay(now)) }, assets, rate, now)
+  return recordSnapshot({ ...ledger, assetActivity: recordAssetActivity(ledger, asset, day) }, assets, sameDayRate(ledger, rate, day), now)
 }
 export function removeAsset(ledger: Ledger, id: string, rate: Rate | null, now = new Date()) {
   if (!ledger.assets.some(asset => asset.id === id)) throw new Error('这条资产已不存在。')
-  return recordSnapshot(ledger, ledger.assets.filter(asset => asset.id !== id), rate, now)
+  return recordSnapshot(ledger, ledger.assets.filter(asset => asset.id !== id), sameDayRate(ledger, rate, localDay(now)), now)
 }
 export interface HistoryPoint { day: string; snapshot: Snapshot }
 export function historyDisplayRate(snapshot: Snapshot, today: string, currentRate?: Rate | null): Rate | null {
@@ -210,7 +245,7 @@ export function correctSnapshotAmount(ledger: Ledger, day: string, assetId: stri
   if (!snapshot) throw new Error('此日期没有保存的快照，请重新打开历史记录。')
   const asset = snapshot.assets.find(item => item.id === assetId)
   if (!asset) throw new Error('这条资产不在所选快照中，请重新打开历史记录。')
-  const corrected = { ...asset, amountMinor: parseAmount(amount, asset.currency), updatedDay: day, updatedAt: now.toISOString() }
+  const corrected = { ...asset, amountMinor: editedAmount(amount, asset.currency, asset), updatedDay: day, updatedAt: now.toISOString() }
   const assets = snapshot.assets.map(item => item.id === assetId ? corrected : item)
   const totals = sumAssets(assets)
   convertedTotal(totals, 'JPY', snapshot.rate)

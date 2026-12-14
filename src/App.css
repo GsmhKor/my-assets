@@ -14,6 +14,44 @@
 }
 @media(max-width:380px){.page{padding-left:14px;padding-right:14px}.balance-card{padding:24px 18px 18px}.asset-row{gap:8px;padding:17px 12px}.currency-badge{width:30px;height:32px}.asset-money{font-size:14px}.editor-inner{padding:14px 18px 22px}.amount-tools{flex-wrap:wrap}}
 .history-chart{--history-total-line:#7954a3;--native-line:#387d87}
+.history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-height: 34px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.history-heading h2 { color: var(--ink); margin: 0 }
+.history-date { padding: 8px 0 8px 6px; color: var(--accent); font-weight: 650 }
+.history-ranges {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  margin-top: 8px;
+  background: var(--recessed, var(--soft));
+  border-radius: 12px;
+}
+.history-ranges button {
+  min-height: 34px;
+  padding: 4px 0;
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 12px;
+  border-radius: 9px;
+}
+.history-ranges button[aria-pressed=true] {
+  color: var(--ink);
+  background: var(--selected);
+  font-weight: 700;
+}
+.history-plot { touch-action: pan-y pinch-zoom; cursor: crosshair; user-select: none; -webkit-user-select: none }
+.history-plot:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.history-guide { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke }
 .history-summaries{margin:12px 0 8px}
 .history-series+.history-series{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
 .history-series-heading{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-bottom:5px}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Currency, Rate, Snapshot } from '../domain/ledger'
 import { money, totalChangeAmount } from '../domain/ledger'
-import { formatMoneyChange, moneyChangeClass } from './balanceChange'
+import { formatMoneyChange, formatPercent, moneyChangeClass } from './balanceChange'
 
 export function TotalBalance({ total, snapshots, currency, rate, today, children }: { total: number | null; snapshots: Snapshot[]; currency: Currency; rate: Rate | null; today: string; children?: ReactNode }) {
   const change = totalChangeAmount(total, snapshots, currency, rate, today)
@@ -10,7 +10,7 @@ export function TotalBalance({ total, snapshots, currency, rate, today, children
   const amount = rounded === null ? null : formatMoneyChange(rounded, currency, { showCurrency: false })
   const previousTotal = total !== null && change !== null ? total - change : null
   const changePercent = change !== null && previousTotal !== null && previousTotal !== 0 ? change / Math.abs(previousTotal) * 100 : null
-  const percentLabel = changePercent === null ? '—' : `${changePercent > 0 ? '+' : ''}${new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(changePercent)}%`
+  const percentLabel = formatPercent(changePercent)
   return <div className="balance-line">
     <div className="balance-main">
       <strong className={`balance-value money${(total ?? 0) < 0 ? ' negative' : ''}`} data-testid="total">{money(total, currency, 0)}</strong>
