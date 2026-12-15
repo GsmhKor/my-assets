@@ -276,15 +276,23 @@ export default function App() {
     if (!ledger || busy) return
     setEditor({ asset, revision: ledger.revision, history: { day, affectsCurrent: ledger.snapshots.at(-1)?.day === day } })
   }, [ledger, busy])
-  async function save(draft: Draft) {
+  async function save(draft: Draft, entry: { at: Date; rate: Rate | null }) {
     if (editor?.history && editor.asset) {
       const { day } = editor.history
       const assetId = editor.asset.id
       await mutate(value => correctSnapshotAmount(value, day, assetId, draft.amount), editor.revision)
       setMessage(`已修正 ${day} 的历史金额与总资产。`)
     } else {
-      await mutate(value => saveAsset(value, draft, rate), editor?.revision)
-      setMessage('已保存今日余额与总资产快照。')
+      const day = localDay(entry.at)
+      await mutate(value => {
+        const now = new Date()
+        if (day > localDay(now)) throw new Error('录入日期晚于设备日期，请先校正设备日期。')
+        const entryRate = newerRate(entry.rate, rate, day)
+        const saved = saveAsset(value, draft, entryRate, entry.at)
+        // Carry the balance forward in the same transaction, without counting a second edit.
+        return ensureDailySnapshot(saved, rate, now)
+      }, editor?.revision)
+      setMessage(`已保存 ${day} 的余额与总资产快照。`)
     }
   }
   async function remove(id: string) { await mutate(value => removeAsset(value, id, rate), editor?.revision); setMessage('已从当前资产移除，之前的快照仍保留。') }
