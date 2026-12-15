@@ -14,6 +14,19 @@
 }
 @media(max-width:380px){.page{padding-left:14px;padding-right:14px}.balance-card{padding:24px 18px 18px}.asset-row{gap:8px;padding:17px 12px}.currency-badge{width:30px;height:32px}.asset-money{font-size:14px}.editor-inner{padding:14px 18px 22px}.amount-tools{flex-wrap:wrap}}
 .history-chart{--history-total-line:#7954a3;--native-line:#387d87}
+.rate-comparison {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px;
+  margin: 12px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: clamp(11px, 3.1vw, 13px);
+  font-variant-numeric: tabular-nums;
+}
+.rate-comparison dt { color: var(--muted) }
+.rate-comparison dd { margin: 0; text-align: right }
+.rate-comparison dd:last-child { font-weight: 700 }
 .history-heading {
   display: flex;
   align-items: center;

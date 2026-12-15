@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Snapshot } from '../domain/ledger'
-import { localDay } from '../domain/ledger'
+import type { Currency, Rate, Snapshot, Totals } from '../domain/ledger'
+import { localDay, shiftDay } from '../domain/ledger'
+import { moneyChangeClass } from './balanceChange'
 import { cachedRateHistory, fetchRateHistory, RATE_HISTORY_TTL, recentRatePoints, snapshotRatePoints } from '../services/rateHistory'
 import type { RatePoint } from '../services/rateHistory'
 
@@ -42,10 +43,21 @@ const RateChart = memo(function RateChart({ points }: { points: RatePoint[] }) {
   </>
 })
 
-export function RateHistory({ snapshots, today, fetchedAt, refreshing, disabled, onRefresh }: {
+const signedAmount = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0, signDisplay: 'exceptZero' })
+
+function exchangeImpact(totals: Totals, currency: Currency, before: number, current: number) {
+  const delta = currency === 'CNY'
+    ? totals.JPY * (current - before) / 10000
+    : totals.CNY / 100 * (10000 / current - 10000 / before)
+  return Math.sign(delta) * Math.round(Math.abs(delta))
+}
+
+export function RateHistory({ snapshots, today, rate, totals, currency, refreshing, disabled, onRefresh }: {
   snapshots: Snapshot[]
   today: string
-  fetchedAt?: string
+  rate: Rate | null
+  totals: Totals
+  currency: Currency
   refreshing: boolean
   disabled: boolean
   onRefresh: () => void
@@ -104,9 +116,23 @@ export function RateHistory({ snapshots, today, fetchedAt, refreshing, disabled,
   const onlinePoints = useMemo(() => recentRatePoints(history, today), [history, today])
   const fromSnapshots = onlinePoints.length === 0
   const points = useMemo(() => fromSnapshots ? snapshotRatePoints(snapshots, today) : onlinePoints, [fromSnapshots, snapshots, today, onlinePoints])
+  const fetchedAt = rate?.fetchedAt
+  const target = shiftDay(today, -30)
+  const before = points.findLast(point => point.day <= target)?.cny
+  const latest = points.at(-1)
+  const quote = rate && (!latest || rate.date >= latest.day)
+    ? { day: rate.date, cny: 10000 / rate.cnyToJpy } : latest
+  const current = quote?.cny
+  const impact = before && quote && quote.day > target
+    ? exchangeImpact(totals, currency, before, quote.cny) : null
   return <section className="card rate-history" aria-label="近期汇率曲线">
     <div className="rate-history-heading"><h2>汇率走势</h2><button type="button" className="text-button" disabled={disabled || refreshing || loading} onClick={refreshBoth}>{refreshing || loading ? '更新中…' : '刷新'}</button></div>
     {points.length ? <RateChart points={points} /> : <p className="empty-copy" role="status">{loading ? '正在获取历史汇率…' : '暂无可用汇率记录，联网刷新后重试。'}</p>}
+    <dl className="rate-comparison">
+      <dt>月前汇率</dt><dd>{before ? `10,000 JPY = ${amount(before)} CNY` : '—'}</dd>
+      <dt>当前汇率</dt><dd>{current ? `10,000 JPY = ${amount(current)} CNY` : '—'}</dd>
+      <dt>汇兑损益</dt><dd className={moneyChangeClass(impact)}>{impact === null ? '—' : `${signedAmount.format(impact)} ${currency}`}</dd>
+    </dl>
     <div className="rate-history-meta">
       {fetchedAt && <time dateTime={fetchedAt}>最新获取时间 {timeFormat.format(new Date(fetchedAt))}</time>}
       {points.length > 0 && (fromSnapshots || failed) && <span>{fromSnapshots ? '本地快照' : '暂用缓存'}</span>}

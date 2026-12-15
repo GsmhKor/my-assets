@@ -359,7 +359,7 @@ export default function App() {
               <p className="finance-line"><span className="finance-label">出借</span><b className={`money${lentOut !== null && lentOut < 0 ? ' negative' : ''}`}>{money(lentOut, 'CNY', 0)}</b></p>
             </div>
           </TotalBalance><div className="native-totals"><div><span>日元资产</span><b className={`money${totals.JPY < 0 ? ' negative' : ''}`}>{money(totals.JPY, 'JPY')}</b></div><div><span>人民币资产</span><b className={`money${totals.CNY < 0 ? ' negative' : ''}`}>{money(totals.CNY, 'CNY', 0)}</b></div></div></section>
-          <RateHistory snapshots={ledger.snapshots} today={today} fetchedAt={rate?.fetchedAt} refreshing={rateBusy} disabled={busy} onRefresh={() => void refreshRate(true)} />
+          <RateHistory snapshots={ledger.snapshots} today={today} rate={rate} totals={totals} currency={currency} refreshing={rateBusy} disabled={busy} onRefresh={() => void refreshRate(true)} />
           {rateError && <p className="notice small" role="status">{rateError}</p>}
           {total === null && <p className="notice small">缺少汇率，暂不能合并两种币种；请联网后刷新。</p>}
         </>}
