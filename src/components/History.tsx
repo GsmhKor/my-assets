@@ -1,13 +1,12 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import type { Asset, Currency, HistoryPoint, Ledger, Rate, Totals } from '../domain/ledger'
-import { convertedTotal, historyBetween, historyDisplayRate, money, reportedAssetTotals, shiftDay } from '../domain/ledger'
+import { convertedTotal, historyBetween, historyDisplayRate, money, reportedAssetTotals } from '../domain/ledger'
 import { HistoryList } from './HistoryList'
 import { formatMoneyChange, formatPercent, moneyChangeClass } from './balanceChange'
 import { historyScale } from './historyScale'
 
 const shareFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
-const ranges = [7, 30, 90, 0] as const
 const plotLeft = 56
 const plotWidth = 252
 type ChartPoint = { x: number; y: number }
@@ -92,12 +91,9 @@ function historyChart(points: HistoryPoint[], pointTotals: Totals[], currency: C
 
 export function History({ ledger, currency, today, currentRate, onCorrect, onReset, busy = false }: { ledger: Ledger; currency: Currency; today: string; currentRate?: Rate | null; onCorrect: (day: string, asset: Asset) => void; onReset: () => void; busy?: boolean }) {
   const fillId = `${useId()}-history-fill`
-  const [days, setDays] = useState<number>(0)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
-  const firstDay = ledger.snapshots[0]?.day ?? today
-  const from = days ? shiftDay(today, 1 - days) : firstDay
+  const from = ledger.snapshots[0]?.day ?? today
   const points = useMemo(() => historyBetween(ledger.snapshots, from, today), [ledger.snapshots, from, today])
-  const preceding = useMemo(() => days ? ledger.snapshots.findLast(snapshot => snapshot.day < from) : undefined, [days, ledger.snapshots, from])
   const pointTotals = useMemo(() => points.map(point => reportedAssetTotals(point.snapshot.totals, point.snapshot.assets)), [points])
   const { amounts, nativeAmounts, nativeLabel, series, x, y, ticks, axisBreak, top, bottom, tickLabel, chartSeries } = useMemo(
     () => historyChart(points, pointTotals, currency, today, currentRate),
@@ -109,8 +105,7 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
   const total = amounts[index]
   const native = nativeAmounts[index]
   const nativeShare = total != null && total !== 0 ? `${shareFormat.format(native / total * 100)}%` : '—'
-  // Compare to the actual preceding record, even when it falls just outside the range.
-  const previousTotals = index > 0 ? pointTotals[index - 1] : preceding && reportedAssetTotals(preceding.totals, preceding.assets)
+  const previousTotals = pointTotals[index - 1]
   const displayRate = point ? historyDisplayRate(point.snapshot, today, currentRate) : null
   const summaries = series.map(item => {
     const last = item.amounts[index]
@@ -150,12 +145,6 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
           ? <button type="button" className="history-date" onClick={() => setSelectedDay(null)} aria-label={`已选择 ${point.day}，返回最新记录`}>{point.day} ×</button>
           : <time dateTime={point.day}>{point.day}</time>)}
       </div>
-      {(days > 0 || firstDay < shiftDay(today, -6)) && <div className="history-ranges" role="group" aria-label="历史时间范围">
-        {ranges.map(range => <button type="button" key={range} aria-pressed={days === range} onClick={() => {
-          setDays(range)
-          setSelectedDay(null)
-        }}>{range ? `近${range}天` : '全部'}</button>)}
-      </div>}
       {points.length ? <>
         <div className="history-summaries">
         {summaries.map(item => <section className="history-series" aria-label={item.label} key={item.id}>
@@ -212,8 +201,8 @@ export function History({ ledger, currency, today, currentRate, onCorrect, onRes
           </g>}
         </svg>
         {amounts.some(amount => amount === null) && <p className="small muted chart-note">缺少汇率的日期不绘制折算总资产数据，实际余额不受影响。</p>}
-      </> : <p className="empty-copy">{days ? '这段时间没有记录，可切换到「全部」查看。' : '还没有资产记录。首次保存后会从记录当天开始展示历史。'}</p>}
+      </> : <p className="empty-copy">还没有资产记录。首次保存后会从记录当天开始展示历史。</p>}
     </section>
-    <HistoryList key={days} points={points} preceding={preceding} currency={currency} today={today} currentRate={currentRate} onCorrect={onCorrect} busy={busy} />
+    <HistoryList points={points} currency={currency} today={today} currentRate={currentRate} onCorrect={onCorrect} busy={busy} />
   </>
 }

@@ -6,7 +6,6 @@ import { balanceChange, formatMoneyChange, moneyChangeClass } from './balanceCha
 
 type HistoryListProps = {
   points: HistoryPoint[]
-  preceding?: Snapshot
   currency: Currency
   today: string
   currentRate?: Rate | null
@@ -14,18 +13,18 @@ type HistoryListProps = {
   busy: boolean
 }
 
-export const HistoryList = memo(function HistoryList({ points, preceding, currency, today, currentRate, onCorrect, busy }: HistoryListProps) {
+export const HistoryList = memo(function HistoryList({ points, currency, today, currentRate, onCorrect, busy }: HistoryListProps) {
   const [showAll, setShowAll] = useState(false)
   const visiblePoints = useMemo(() => (showAll ? points.slice() : points.slice(-3)).reverse(), [points, showAll])
   return <>
     <div id="history-days" className="history-list">{visiblePoints.map((point, index) =>
-      <ExpandableDay key={point.day} point={point} previous={points[points.length - index - 2]?.snapshot ?? preceding} currency={currency} today={today} currentRate={point.day === today ? currentRate : undefined} onCorrect={onCorrect} busy={busy} />
+      <ExpandableDay key={point.day} point={point} previous={points[points.length - index - 2]?.snapshot} currency={currency} today={today} currentRate={point.day === today ? currentRate : undefined} onCorrect={onCorrect} busy={busy} />
     )}</div>
     {points.length > 3 && <button type="button" className="secondary-button" aria-expanded={showAll} aria-controls="history-days" onClick={() => setShowAll(value => !value)}>{showAll ? '收起历史' : '展开全部历史'}{!showAll && ' (' + points.length + '天)'}</button>}
   </>
 })
 
-type DayProps = Omit<HistoryListProps, 'points' | 'preceding'> & {
+type DayProps = Omit<HistoryListProps, 'points'> & {
   point: HistoryPoint
   previous?: Snapshot
 }

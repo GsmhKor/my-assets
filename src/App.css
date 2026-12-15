@@ -27,28 +27,6 @@
 }
 .history-heading h2 { color: var(--ink); margin: 0 }
 .history-date { padding: 8px 0 8px 6px; color: var(--accent); font-weight: 650 }
-.history-ranges {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
-  padding: 3px;
-  margin-top: 8px;
-  background: var(--recessed, var(--soft));
-  border-radius: 12px;
-}
-.history-ranges button {
-  min-height: 34px;
-  padding: 4px 0;
-  color: var(--muted);
-  font-weight: 550;
-  font-size: 12px;
-  border-radius: 9px;
-}
-.history-ranges button[aria-pressed=true] {
-  color: var(--ink);
-  background: var(--selected);
-  font-weight: 700;
-}
 .history-plot { touch-action: pan-y pinch-zoom; cursor: crosshair; user-select: none; -webkit-user-select: none }
 .history-plot:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
 .history-guide { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke }
